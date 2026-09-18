@@ -1,0 +1,32 @@
+{
+  "screen_id": "forms-014",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PHONE",
+      "box": [
+        220,
+        120,
+        200,
+        24
+      ],
+      "value_hash": "sha256:b960230228d95c2c79ee4cc27939260ffba8c3ce8556b793751111a6738e16b3"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY6XMLYX96KRTXFSLP536QGZ"
+    }
+  ],
+  "tasks": []
+}

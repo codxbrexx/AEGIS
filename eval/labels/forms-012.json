@@ -1,0 +1,40 @@
+{
+  "screen_id": "forms-012",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PASSWORD",
+      "box": [
+        220,
+        120,
+        220,
+        28
+      ]
+    },
+    {
+      "entity": "PASSWORD",
+      "box": [
+        220,
+        160,
+        220,
+        28
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYZET59BCQQ74GXT8SWPE53F"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,42 @@
+{
+  "screen_id": "freetext-010",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        16,
+        60,
+        260,
+        22
+      ],
+      "value_hash": "sha256:9fa79d363b7664b4c06fa6e638d8aad9abd63251aff2a3f64f6c5a06d927dd03"
+    },
+    {
+      "entity": "EMAIL",
+      "box": [
+        16,
+        90,
+        300,
+        22
+      ],
+      "value_hash": "sha256:27b97a2a2bc73d13d87f36efb7fb2152abb9c889b267867623a4847d500738c5"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYUQTZWTV2AHUJC9TVDEDKXL"
+    }
+  ],
+  "tasks": []
+}

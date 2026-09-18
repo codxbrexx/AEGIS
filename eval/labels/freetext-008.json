@@ -1,0 +1,32 @@
+{
+  "screen_id": "freetext-008",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "SECRET",
+      "box": [
+        220,
+        120,
+        380,
+        22
+      ],
+      "value_hash": "sha256:fc5f26c2edd0d38e09c19404dc51f4aa8deb04815740dad0972511e8fa194d18"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYV4EMGG8U9LKPBRH6TJVDKV"
+    }
+  ],
+  "tasks": []
+}

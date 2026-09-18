@@ -1,0 +1,32 @@
+{
+  "screen_id": "forms-011",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "CARD_EXPIRY",
+      "box": [
+        220,
+        120,
+        80,
+        28
+      ],
+      "value_hash": "sha256:0670d84af35be400fff4039f0e1e086cd7a2475b554eebc1b3bb001d8ab64d93"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY9PBJG64L34CTTXLRU9A3GA"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,32 @@
+{
+  "screen_id": "id-021",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "IFSC",
+      "box": [
+        220,
+        120,
+        130,
+        22
+      ],
+      "value_hash": "sha256:a666b2f99e3ef26f015efee9257e1e3e11b16ac9313a1cde28b178dcd6403d96"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYXNY7ZGVAQMTMLRJS966SAJ"
+    }
+  ],
+  "tasks": []
+}

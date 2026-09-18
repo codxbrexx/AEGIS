@@ -1,0 +1,42 @@
+{
+  "screen_id": "health-016",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        220,
+        120,
+        200,
+        22
+      ],
+      "value_hash": "sha256:acff30649d54ef9d65c8cc26d08e2e3441847978ca98126a9e9a9ff9b58c6ee3"
+    },
+    {
+      "entity": "AADHAAR",
+      "box": [
+        220,
+        160,
+        160,
+        22
+      ],
+      "value_hash": "sha256:b886cb2981ce79581e4a170af0f66dba2bb77f3708dd6e97cf92323d20bf165a"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYJHRQ3NX7BPET39GVFXYH4K"
+    }
+  ],
+  "tasks": []
+}

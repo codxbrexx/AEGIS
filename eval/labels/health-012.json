@@ -1,0 +1,42 @@
+{
+  "screen_id": "health-012",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        220,
+        120,
+        200,
+        22
+      ],
+      "value_hash": "sha256:dcceedb6bcd83e3ad4edef0bf969f03f12296a79f6e3647429e1a1a8932364ad"
+    },
+    {
+      "entity": "DOB",
+      "box": [
+        220,
+        160,
+        120,
+        22
+      ],
+      "value_hash": "sha256:6ee27bfbd965ba53907630452404c0792c6e40cb170ccef63310e5534f3a7e1d"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYNCC8RN8YBUDMMTWP9Z9M9F"
+    }
+  ],
+  "tasks": []
+}

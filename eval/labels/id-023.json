@@ -1,0 +1,32 @@
+{
+  "screen_id": "id-023",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "VEHICLE_REG",
+      "box": [
+        220,
+        120,
+        160,
+        22
+      ],
+      "value_hash": "sha256:b0df3bf221ec0a3f79e86e466d3f7a0cc974baa8e48dca70da889823ab705614"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYNJEAZZ3SEPCME59CDKSVF2"
+    }
+  ],
+  "tasks": []
+}

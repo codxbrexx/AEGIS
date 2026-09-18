@@ -1,0 +1,31 @@
+{
+  "screen_id": "id-026",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "CARD_CVV",
+      "box": [
+        220,
+        120,
+        60,
+        22
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYSV8BVDREXFVLSQ3K8PXZ56"
+    }
+  ],
+  "tasks": []
+}

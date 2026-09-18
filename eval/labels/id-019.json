@@ -1,0 +1,32 @@
+{
+  "screen_id": "id-019",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PAN",
+      "box": [
+        220,
+        120,
+        130,
+        22
+      ],
+      "value_hash": "sha256:ece6c25042af6dcaf63d41cba4d843250da2a1d572cc3a670b05de73c31eaf4c"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYJMDAG3CMDU9LTTF4GEMD9N"
+    }
+  ],
+  "tasks": []
+}

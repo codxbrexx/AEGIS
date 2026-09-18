@@ -1,0 +1,31 @@
+{
+  "screen_id": "health-004",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "FACE",
+      "box": [
+        480,
+        260,
+        140,
+        140
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY3DV6L4KHEWLNEB983VLGSJ"
+    }
+  ],
+  "tasks": []
+}

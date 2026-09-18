@@ -1,0 +1,32 @@
+{
+  "screen_id": "id-011",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "CARD_NUMBER",
+      "box": [
+        220,
+        120,
+        190,
+        22
+      ],
+      "value_hash": "sha256:604628f770b6d922b02193c362f20320d46bb60cc7a4092a79c82a6655acf434"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYVG65PWUZQZ35B2SAWDJKSA"
+    }
+  ],
+  "tasks": []
+}

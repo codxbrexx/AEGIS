@@ -1,0 +1,32 @@
+{
+  "screen_id": "indic-005",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "AADHAAR",
+      "box": [
+        220,
+        120,
+        160,
+        24
+      ],
+      "value_hash": "sha256:71aaa407a17b2259a08ad6f6e0c78eecb4ae82554bc3bfc48359a167bed01775"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYGVCJJL4JPD8UPJM29THFVR"
+    }
+  ],
+  "tasks": []
+}

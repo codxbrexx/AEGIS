@@ -1,0 +1,41 @@
+{
+  "screen_id": "forms-007",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PHONE",
+      "box": [
+        220,
+        120,
+        180,
+        28
+      ],
+      "value_hash": "sha256:a86775f714b02603a0ba963150fd30bb1879edd73da6241ebfacc9ddd9edcbb6"
+    },
+    {
+      "entity": "OTP",
+      "box": [
+        220,
+        160,
+        120,
+        28
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYWSU4BWMWMQTHL946VB2K9K"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,42 @@
+{
+  "screen_id": "bank-010",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "BANK_ACCOUNT",
+      "box": [
+        220,
+        120,
+        180,
+        22
+      ],
+      "value_hash": "sha256:850e8f40f3a184793d2cd16e1b851bca5f7fe48fc00e63ce56775c782985a3f5"
+    },
+    {
+      "entity": "IFSC",
+      "box": [
+        220,
+        160,
+        130,
+        22
+      ],
+      "value_hash": "sha256:3b224021377ec13ba9f3ae8d1676e45f167412b64b1bf63d6a9932dcd227e9bf"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYPTWZNNLLNLMQXM98RQFDP7"
+    }
+  ],
+  "tasks": []
+}

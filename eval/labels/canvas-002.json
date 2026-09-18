@@ -1,0 +1,32 @@
+{
+  "screen_id": "canvas-002",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "UPI_VPA",
+      "box": [
+        40,
+        154,
+        160,
+        22
+      ],
+      "value_hash": "sha256:b819c35efd912eab5f82f1ba958c5b3d7b6415b78350d6536f58bac95f910a3c"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY6VEJKH3XSM6KJ42AFMXZK4"
+    }
+  ],
+  "tasks": []
+}

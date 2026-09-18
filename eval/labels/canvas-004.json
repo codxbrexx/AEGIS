@@ -1,0 +1,31 @@
+{
+  "screen_id": "canvas-004",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "SIGNATURE",
+      "box": [
+        40,
+        154,
+        200,
+        22
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYVZC2VZCRHGPJ75QLSTN86E"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-013",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        220,
+        22
+      ],
+      "note": "a 24+ character token below the Shannon-entropy threshold \u2014 must not be flagged as SECRET"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYCH8ZY28DDRFCTV3XJBCLPR"
+    }
+  ],
+  "tasks": []
+}

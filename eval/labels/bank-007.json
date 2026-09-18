@@ -1,0 +1,53 @@
+{
+  "screen_id": "bank-007",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "BANK_ACCOUNT",
+      "box": [
+        220,
+        120,
+        180,
+        22
+      ],
+      "value_hash": "sha256:e566dccab4f240b481c138673b9637f421de7d8927d08c22739f47c6ad22a6de",
+      "note": "disclosed gap: no dedicated BANK_ACCOUNT pattern recognizer yet \u2014 expected FN"
+    },
+    {
+      "entity": "IFSC",
+      "box": [
+        220,
+        160,
+        130,
+        22
+      ],
+      "value_hash": "sha256:114869bdb65df4ebe4ba454d8706492c11276aeb9ff28ea6218bb0bd8f2db53b"
+    },
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        220,
+        200,
+        200,
+        22
+      ],
+      "value_hash": "sha256:00826e2d33433f16abfa895c6f624b8c7ab55c8a1fcade9d2e2f6f0b52860156"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY2YW4SPK7K8JK22HDAABKLR"
+    }
+  ],
+  "tasks": []
+}

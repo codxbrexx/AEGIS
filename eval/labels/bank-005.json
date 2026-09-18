@@ -1,0 +1,43 @@
+{
+  "screen_id": "bank-005",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "BANK_ACCOUNT",
+      "box": [
+        220,
+        120,
+        180,
+        22
+      ],
+      "value_hash": "sha256:d789d657898cc63930e23adb3764e01469e97df168dfd1a67beef0cd800db015",
+      "note": "disclosed gap: no dedicated BANK_ACCOUNT pattern recognizer yet \u2014 expected FN"
+    },
+    {
+      "entity": "PAN",
+      "box": [
+        220,
+        160,
+        120,
+        22
+      ],
+      "value_hash": "sha256:2c05a11c3c627b9160d3d1a11ecb0ac59356a8eff905522ffde9434d878be3d3"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYQGMRK2DY8LSZMKY9SDG23P"
+    }
+  ],
+  "tasks": []
+}

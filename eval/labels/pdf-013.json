@@ -1,0 +1,42 @@
+{
+  "screen_id": "pdf-013",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        60,
+        140,
+        200,
+        22
+      ],
+      "value_hash": "sha256:8962a6b4042be8523a5e285d9a032a6f1c9d4cc69befdb3867c2f852c8a1b333"
+    },
+    {
+      "entity": "PAN",
+      "box": [
+        60,
+        170,
+        130,
+        22
+      ],
+      "value_hash": "sha256:91b3daaef50d3e28dc0332bdef654a47e17997c2a834d454aced23e3860b03ba"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYR83SRAVLWK3AWVQJQGNRPP"
+    }
+  ],
+  "tasks": []
+}

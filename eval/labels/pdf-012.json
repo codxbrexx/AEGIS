@@ -1,0 +1,32 @@
+{
+  "screen_id": "pdf-012",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "AADHAAR",
+      "box": [
+        60,
+        140,
+        160,
+        22
+      ],
+      "value_hash": "sha256:4381574cf6cf245c493ec08383401575b578d35c25178233ecff42e16c99dda9"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY6DRGGTBJ4VA6WDKDEPSYUC"
+    }
+  ],
+  "tasks": []
+}

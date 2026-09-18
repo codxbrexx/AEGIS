@@ -1,0 +1,42 @@
+{
+  "screen_id": "pdf-006",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "AADHAAR",
+      "box": [
+        120,
+        180,
+        160,
+        22
+      ],
+      "value_hash": "sha256:a58748af45258132d3cb6738d6fe5ed8a69c6be6bef22387d28b451ae79a320d"
+    },
+    {
+      "entity": "PAN",
+      "box": [
+        120,
+        210,
+        120,
+        22
+      ],
+      "value_hash": "sha256:3e9f03146257f0a6db50d42e53571afdcc55b2c574d58eb417563234054fe3c2"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYBRXJ8E9PP7FQK95NMB883H"
+    }
+  ],
+  "tasks": []
+}

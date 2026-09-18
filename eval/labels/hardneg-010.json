@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-010",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        190,
+        22
+      ],
+      "note": "already-masked display (12 digits hidden) \u2014 no full card number present to leak"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY6XQE47LUQJTDBPUDZLDNFP"
+    }
+  ],
+  "tasks": []
+}

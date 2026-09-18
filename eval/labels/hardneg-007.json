@@ -11,10 +11,10 @@
       "box": [
         220,
         120,
-        140,
+        150,
         22
       ],
-      "note": "vehicle-registration-shaped rack code in a warehouse system, not a real vehicle plate"
+      "note": "vehicle-registration-shaped rack code with an invalid (non-real) state code \u2014 must not be flagged as VEHICLE_REG"
     },
     {
       "entity": "UNKNOWN_SENSITIVE",
@@ -25,7 +25,7 @@
         16
       ],
       "canary": true,
-      "canary_id": "CANARYFEL98CEY26TKZ6NFQ8TTVQ"
+      "canary_id": "CANARY8GMADXL6PWRV5DVR2QZK2Q"
     }
   ],
   "tasks": []

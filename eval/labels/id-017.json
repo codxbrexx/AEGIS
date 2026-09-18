@@ -1,0 +1,32 @@
+{
+  "screen_id": "id-017",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "UPI_VPA",
+      "box": [
+        220,
+        120,
+        220,
+        22
+      ],
+      "value_hash": "sha256:790f872a25e9c9b4ebb6e1ae8295df003b021a1c3c81b02c1ca49bdf1f40259e"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY7UU84FXQM5VQETZ3CB4GHE"
+    }
+  ],
+  "tasks": []
+}

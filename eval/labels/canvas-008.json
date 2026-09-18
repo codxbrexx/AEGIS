@@ -1,0 +1,32 @@
+{
+  "screen_id": "canvas-008",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PHONE",
+      "box": [
+        40,
+        154,
+        220,
+        22
+      ],
+      "value_hash": "sha256:62d4dde2aef0688a3c3589a7b1575d5e13f8b06a3d1c4e982f34e45c46641e92"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY6Q68LCNULN8GPVZZHLC7UB"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,32 @@
+{
+  "screen_id": "email-007",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "SECRET",
+      "box": [
+        220,
+        120,
+        780,
+        22
+      ],
+      "value_hash": "sha256:44ad6f641a937a4f5ad75d927f12a9d65a7215abc0438bf4b6348d1991720154"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARY5WUC64UFU8JEDNRZG7WU9M"
+    }
+  ],
+  "tasks": []
+}

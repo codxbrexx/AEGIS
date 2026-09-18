@@ -1,0 +1,31 @@
+{
+  "screen_id": "faces-013",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "SIGNATURE",
+      "box": [
+        220,
+        120,
+        140,
+        60
+      ]
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYZDVVE5UM73XDJEE5UPTSDB"
+    }
+  ],
+  "tasks": []
+}

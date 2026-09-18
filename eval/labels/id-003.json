@@ -14,7 +14,7 @@
         120,
         22
       ],
-      "value_hash": "sha256:33ac438d94ad316b71ca70d098100fabf3a36c6075bba5a80362e59e723749dc"
+      "value_hash": "sha256:310600ad52614f325c3fc3bdec403b8500c04610e5311a4ed49beeb9c17a86ec"
     },
     {
       "entity": "UNKNOWN_SENSITIVE",
@@ -25,7 +25,7 @@
         16
       ],
       "canary": true,
-      "canary_id": "CANARYHFDGZNKR9SEE8ADQTHVXWE"
+      "canary_id": "CANARYL7P7CUXPSKLS965QAXW9BC"
     }
   ],
   "tasks": []

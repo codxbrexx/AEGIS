@@ -1,0 +1,32 @@
+{
+  "screen_id": "indic-004",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PHONE",
+      "box": [
+        16,
+        60,
+        340,
+        22
+      ],
+      "value_hash": "sha256:cfe28c88a5b49935d9add2c93ba1ffef23c4b2e99c1cf5845ffce2b5f4002b73"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYZ9PCMA2XC9G92WEX6557FY"
+    }
+  ],
+  "tasks": []
+}

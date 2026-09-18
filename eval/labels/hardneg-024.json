@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-024",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        260,
+        22
+      ],
+      "note": "28-char 2-symbol alternating reference code \u2014 Shannon entropy 1 bit/char, below secret.ts's 3.5 threshold regardless of alphabet size."
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYEFU6QRZBBNWL5DQKLYEFCQ"
+    }
+  ],
+  "tasks": []
+}

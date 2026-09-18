@@ -1,0 +1,42 @@
+{
+  "screen_id": "gov-017",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PERSON_NAME",
+      "box": [
+        220,
+        120,
+        200,
+        22
+      ],
+      "value_hash": "sha256:b438d469ee6823643e25aee71ba4f672d97465bb24f350a19f842afa09aece7a"
+    },
+    {
+      "entity": "GSTIN",
+      "box": [
+        220,
+        160,
+        150,
+        22
+      ],
+      "value_hash": "sha256:a8699e362f28793dc4e51ca4b6a9295aed03c2545fa9ed9f91429c73b30f2701"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYF8VDTLSMYKNDXYQ4324RG7"
+    }
+  ],
+  "tasks": []
+}

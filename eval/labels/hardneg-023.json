@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-023",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        160,
+        22
+      ],
+      "note": "12-digit Aadhaar-shaped example ID with a deliberately wrong Verhoeff check digit \u2014 aadhaar.ts scores invalid, no-context at 0.1, below the redaction floor."
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYLBPDAC6NFVJWRN4QJTJ3JK"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,42 @@
+{
+  "screen_id": "gov-016",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "PAN",
+      "box": [
+        220,
+        120,
+        130,
+        22
+      ],
+      "value_hash": "sha256:74980357e487f9c1c17f6decd367540aa9d535dd342fdd6efd9ffdcb19c86a22"
+    },
+    {
+      "entity": "AADHAAR",
+      "box": [
+        220,
+        160,
+        160,
+        22
+      ],
+      "value_hash": "sha256:783e112b58a25379d573991aa155b6c770993f5c43f3102852ca6c36f886fb21"
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYGL2BKWR9N9S7KH5WY6KHKC"
+    }
+  ],
+  "tasks": []
+}

@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-019",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        130,
+        22
+      ],
+      "note": "PAN-shaped SKU (5 letters, 4 digits, 1 letter) whose 4th letter is NOT a real holder-type code \u2014 pan.ts's HOLDER_TYPES check correctly rejects it."
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYY9MN7HEP35CV79NL687JQC"
+    }
+  ],
+  "tasks": []
+}

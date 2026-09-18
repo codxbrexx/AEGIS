@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-022",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        190,
+        22
+      ],
+      "note": "16-digit Mastercard-range-IIN sample number with a deliberately wrong Luhn check digit \u2014 card.ts scores invalid at 0.1, below the redaction floor."
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYQDW268NJZX6PFWKAYKCXQF"
+    }
+  ],
+  "tasks": []
+}

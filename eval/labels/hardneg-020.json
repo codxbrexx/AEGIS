@@ -1,0 +1,32 @@
+{
+  "screen_id": "hardneg-020",
+  "viewport": [
+    1280,
+    720
+  ],
+  "dpr": 1,
+  "items": [
+    {
+      "entity": "NONE",
+      "box": [
+        220,
+        120,
+        130,
+        22
+      ],
+      "note": "IFSC-shaped bin code with '1' (not the required literal '0') at position 5 \u2014 ifsc.ts's IFSC_RE cannot match it at all."
+    },
+    {
+      "entity": "UNKNOWN_SENSITIVE",
+      "box": [
+        16,
+        680,
+        260,
+        16
+      ],
+      "canary": true,
+      "canary_id": "CANARYCW2NNYKY7E4Z66J4DAAFVP"
+    }
+  ],
+  "tasks": []
+}

@@ -1,3 +1,4 @@
+import './style.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ContentPortClient, connectToTab } from '../../src/host/port';
@@ -17,6 +18,7 @@ import { PayloadViewer } from '../../src/ui/PayloadViewer';
 import { RedactionSummary } from '../../src/ui/RedactionSummary';
 import { UnredactPanel } from '../../src/ui/UnredactPanel';
 import { Settings } from '../../src/ui/Settings';
+import { Button } from '../../src/ui/primitives/Button';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { EntityType } from '@aegis/recognizers';
 import type { AblationArm } from '../../src/shared/ablation';
@@ -345,34 +347,34 @@ function App() {
 
   if (settingsOpen) {
     return (
-      <div style={{ fontFamily: 'system-ui, sans-serif' }}>
-        <Settings
-          value={settings}
-          entityTypes={SETTINGS_ENTITY_TYPES}
-          onSave={(next) => {
-            setSettings(next);
-            saveSettings(browser.storage.local, next);
-            setSettingsOpen(false);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      </div>
+      <Settings
+        value={settings}
+        entityTypes={SETTINGS_ENTITY_TYPES}
+        onSave={(next) => {
+          setSettings(next);
+          saveSettings(browser.storage.local, next);
+          setSettingsOpen(false);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
     );
   }
 
   return (
-    <div style={{ fontFamily: 'system-ui, sans-serif', fontSize: 13, maxWidth: 480 }}>
-      <div style={{ padding: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-          <h2 style={{ margin: '0 0 4px' }}>AEGIS</h2>
-          <button onClick={() => setSettingsOpen(true)}>Settings</button>
+    <div class="a-panel">
+      <div class="a-panel__body">
+        <div class="a-header-row">
+          <h2 class="a-title">AEGIS</h2>
+          <Button variant="ghost" onClick={() => setSettingsOpen(true)}>
+            Settings
+          </Button>
         </div>
-        <p style={{ color: '#666', margin: '0 0 8px' }}>{panelStateLabel(panelState)}</p>
+        <p class="a-subtitle">{panelStateLabel(panelState)}</p>
 
         {panelState === 'no-permission' && (
-          <p style={{ color: '#b00' }}>This site needs host permission before AEGIS can run a task here. Try Run again to be prompted.</p>
+          <p class="a-text-danger">This site needs host permission before AEGIS can run a task here. Try Run again to be prompted.</p>
         )}
-        {panelState === 'error' && errorMessage && <p style={{ color: '#b00' }}>Error: {errorMessage}</p>}
+        {panelState === 'error' && errorMessage && <p class="a-text-danger">Error: {errorMessage}</p>}
 
         <TaskInput running={panelState === 'running' || panelState === 'loading'} onStart={handleStart} onStop={handleStop} />
 

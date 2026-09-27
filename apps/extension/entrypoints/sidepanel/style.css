@@ -1,0 +1,718 @@
+/* AEGIS side panel — design tokens and base component classes.
+ *
+ * docs/UI_DESIGN.md §4 is the source of truth for every value below; this file should never drift
+ * from that table without the table being updated in the same change (CLAUDE.md rule 2).
+ *
+ * Bundled at build time via `import './style.css'` in main.tsx — Vite/WXT inline this into the
+ * built extension, so loading it is not a network request (FR-13, scripts/check-no-network.ts).
+ * No external stylesheet, no CDN font: see UI_DESIGN §4.2's reasoning for system fonts only.
+ *
+ * Theme: light values on :root are the default. Dark values apply automatically under
+ * `prefers-color-scheme: dark` unless a `data-theme="light"` override is set on <html>, and apply
+ * unconditionally under `data-theme="dark"` — the same dual-guard shape used for any page that
+ * wants to both follow the OS and let the user pin a theme. The `data-theme` attribute and the
+ * Settings control that sets it are phase_ui_panel.md's U9 (Theme setting); this file is written
+ * to support that override from the start rather than needing a second CSS pass later.
+ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #f7f8fa;
+  --surface-raised: #ffffff;
+  --border: #e2e6eb;
+  --text: #111827;
+  --text-muted: #667085;
+  --accent: #2563eb;
+  --accent-contrast: #ffffff;
+  /* --ok/--warn/--danger: UI_DESIGN.md §4.1's own light-theme values (#16A34A/#D97706/#DC2626)
+   * fail AA against the backgrounds/pairs they're actually used with here (measured: 3.30:1,
+   * 3.07:1 and 4.41:1 respectively — scripts/check-contrast.ts catches this). Darkened one step
+   * within the same hue (Tailwind's 700 shade of each) to clear 4.5:1 while keeping the same
+   * colour identity; see docs/HISTORY.md for the measured before/after. [A] */
+  --ok: #15803d;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --danger: #d31f1f;
+  --danger-bg: #fef2f2;
+  --sealed: #475569;
+  --sealed-bg: #f1f5f9;
+  --code-bg: #0b0f14;
+  --code-text: #e5e7eb;
+
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --fs-xs: 11px;
+  --lh-xs: 16px;
+  --fs-sm: 12px;
+  --lh-sm: 18px;
+  --fs-md: 13px;
+  --lh-md: 20px;
+  --fs-lg: 15px;
+  --lh-lg: 22px;
+  --fs-xl: 18px;
+  --lh-xl: 24px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0b0f14;
+    --surface: #131922;
+    --surface-raised: #1a212c;
+    --border: #29313d;
+    --text: #f3f4f6;
+    --text-muted: #98a2b3;
+    --accent: #5b8def;
+    /* Dark text on the light-ish accent, not white: UI_DESIGN.md §4.1's dark accent (#5B8DEF) is
+     * too light for white button text to clear 4.5:1 (measured: 3.23:1). Reusing --bg's own value
+     * as the button-text colour measures 5.95:1 and also keeps --accent itself legible as plain
+     * text on --bg (5.95:1) — the same token pairing this file used before UI_DESIGN.md's palette
+     * update, kept rather than reintroducing the regression. [A] */
+    --accent-contrast: #0b0f14;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --warn-bg: #2a2110;
+    --danger: #f87171;
+    --danger-bg: #2a1517;
+    --sealed: #cbd5e1;
+    --sealed-bg: #1e293b;
+    --code-bg: #070a0e;
+    --shadow-card: none;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0b0f14;
+  --surface: #131922;
+  --surface-raised: #1a212c;
+  --border: #29313d;
+  --text: #f3f4f6;
+  --text-muted: #98a2b3;
+  --accent: #5b8def;
+  --accent-contrast: #0b0f14;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --warn-bg: #2a2110;
+  --danger: #f87171;
+  --danger-bg: #2a1517;
+  --sealed: #cbd5e1;
+  --sealed-bg: #1e293b;
+  --code-bg: #070a0e;
+  --shadow-card: none;
+}
+
+/* UI_DESIGN §14 — Projector mode. Set `data-projector` on <html> (phase_ui_panel.md U9's
+ * Settings row). Larger type, higher contrast (text-muted collapses onto text). */
+:root[data-projector] {
+  --fs-xs: 13px;
+  --lh-xs: 18px;
+  --fs-sm: 14px;
+  --lh-sm: 20px;
+  --fs-md: 16px;
+  --lh-md: 24px;
+  --fs-lg: 18px;
+  --lh-lg: 26px;
+  --fs-xl: 22px;
+  --lh-xl: 28px;
+  --text-muted: var(--text);
+}
+:root[data-projector] .a-card {
+  border-width: 2px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* UI_DESIGN §13 — visible focus everywhere, never `outline: none`. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Layout shell (main.tsx). Full Header/StatusZone/Tabs layout is U2/U3; this is the minimal
+ * token-based replacement for the two inline wrapper `style={{...}}` objects main.tsx had.
+ * --------------------------------------------------------------------------------------------- */
+
+.a-panel {
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  max-width: 480px;
+}
+
+.a-panel__body {
+  padding: var(--sp-3);
+}
+
+.a-header-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.a-title {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+}
+
+.a-subtitle {
+  color: var(--text-muted);
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.a-text-muted {
+  color: var(--text-muted);
+}
+.a-text-danger {
+  color: var(--danger);
+}
+.a-text-xs {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+.a-text-sm {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Buttons
+ * --------------------------------------------------------------------------------------------- */
+
+.a-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.a-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.a-btn--primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.a-btn--secondary {
+  background: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--border);
+}
+.a-btn--danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.a-btn--ghost {
+  background: transparent;
+  color: var(--text);
+}
+
+.a-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.a-icon-btn:hover {
+  background: var(--surface);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Cards (UI_DESIGN §7.6/§7.7 — ConfirmAction, GuardBlockCard, and every future status card)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-3);
+  margin: var(--sp-2) 0;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.a-card--warn {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+.a-card--danger {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.a-card__title {
+  margin: 0 0 var(--sp-2);
+  font-weight: 600;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+}
+.a-card--warn .a-card__title {
+  color: var(--warn);
+}
+.a-card--danger .a-card__title {
+  color: var(--danger);
+}
+.a-card__body {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-md);
+}
+.a-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.a-card__timer {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Chips, pills, status dots (UI_DESIGN §4.1/§4.5)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.a-chip--sealed {
+  background: var(--sealed-bg);
+  color: var(--sealed);
+  font-family: var(--font-mono);
+}
+.a-chip--critical {
+  color: var(--danger);
+}
+.a-chip--high {
+  color: var(--warn);
+}
+.a-chip--medium {
+  color: var(--accent);
+}
+.a-chip--low {
+  color: var(--text-muted);
+}
+.a-chip__label {
+  white-space: nowrap;
+}
+
+.a-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  border: 1px solid var(--border);
+}
+.a-pill--ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.a-pill--warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.a-pill--danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.a-pill--muted {
+  color: var(--text-muted);
+}
+
+.a-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.a-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--text-muted);
+}
+.a-status__dot--ok {
+  background: var(--ok);
+}
+.a-status__dot--warn {
+  background: var(--warn);
+}
+.a-status__dot--danger {
+  background: var(--danger);
+}
+.a-status__dot--muted {
+  background: var(--text-muted);
+}
+.a-status__label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Progress bar (coverage bar, model load, confirmation countdown)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.a-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 150ms ease-out;
+}
+.a-progress__fill--accent {
+  background: var(--accent);
+}
+.a-progress__fill--ok {
+  background: var(--ok);
+}
+.a-progress__fill--warn {
+  background: var(--warn);
+}
+.a-progress__fill--danger {
+  background: var(--danger);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Disclosure, tabs, tooltip
+ * --------------------------------------------------------------------------------------------- */
+
+.a-disclosure__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: var(--sp-1) 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+}
+.a-disclosure__body {
+  margin-top: var(--sp-1);
+}
+
+.a-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  gap: var(--sp-1);
+}
+.a-tabs__tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: var(--sp-2);
+  min-height: 32px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.a-tabs__tab--active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.a-tooltip {
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Form fields (Settings) and generic inputs
+ * --------------------------------------------------------------------------------------------- */
+
+.a-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+.a-field__label {
+  flex: 0 0 140px;
+  color: var(--text-muted);
+}
+.a-field__control {
+  flex: 1;
+}
+.a-field__hint {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.a-input,
+.a-select {
+  flex: 1;
+  min-height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.a-entity-list {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  padding: var(--sp-1);
+  border-radius: var(--radius-sm);
+}
+.a-entity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  padding: 2px 0;
+}
+.a-entity-row__label {
+  flex: 1;
+}
+.a-entity-row__state {
+  color: var(--text-muted);
+}
+.a-settings__section-title {
+  margin: 10px 0 4px;
+  color: var(--text-muted);
+}
+.a-settings__actions {
+  margin-top: 10px;
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Task bar
+ * --------------------------------------------------------------------------------------------- */
+
+.a-taskbar {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+}
+.a-taskbar .a-input {
+  flex: 1;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Step timeline
+ * --------------------------------------------------------------------------------------------- */
+
+.a-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.a-timeline__item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  background: var(--surface-raised);
+}
+.a-timeline__title {
+  font-weight: 600;
+}
+.a-timeline__stages {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.a-timeline__actions {
+  font-size: var(--fs-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Redaction summary
+ * --------------------------------------------------------------------------------------------- */
+
+.a-summary {
+  font-size: var(--fs-sm);
+  margin: var(--sp-2) 0;
+}
+.a-summary__line {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.a-summary__coverage {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Payload viewer — the raw JSON pane's colours are fixed dark in both themes (UI_DESIGN §4.1's
+ * --code-bg/--code-text), matching the exact-bytes-as-evidence framing regardless of panel theme.
+ * --------------------------------------------------------------------------------------------- */
+
+.a-payload {
+  margin: var(--sp-2) 0;
+  font-size: var(--fs-sm);
+}
+.a-payload__panes {
+  display: flex;
+  gap: var(--sp-2);
+}
+.a-payload__image-wrap {
+  flex: 0 0 auto;
+}
+.a-payload__image {
+  max-width: 240px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.a-payload__legend {
+  color: var(--text-muted);
+  max-width: 240px;
+}
+.a-payload__json {
+  flex: 1;
+  background: var(--code-bg);
+  color: var(--code-text);
+  padding: var(--sp-2);
+  border-radius: var(--radius-sm);
+  overflow: auto;
+  max-height: 300px;
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Un-redact panel
+ * --------------------------------------------------------------------------------------------- */
+
+.a-unredact {
+  font-size: var(--fs-sm);
+  margin: var(--sp-2) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2);
+  background: var(--surface-raised);
+}
+.a-unredact__title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.a-unredact__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.a-unredact__label {
+  flex: 0 0 140px;
+}
+.a-unredact__done {
+  color: var(--ok);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Report
+ * --------------------------------------------------------------------------------------------- */
+
+.a-report {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2);
+  margin-top: var(--sp-2);
+  background: var(--surface-raised);
+}
+.a-report__title {
+  margin: 0 0 4px;
+}
+.a-report__body {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Resource / metrics bars (merged into one Footer in U2 — both classes kept identical until then)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-metrics {
+  display: flex;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}

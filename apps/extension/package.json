@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:firefox": "vitest run --config vitest.config.firefox.ts",
-    "check:no-network": "tsx scripts/check-no-network.ts"
+    "check:no-network": "tsx scripts/check-no-network.ts",
+    "check:contrast": "tsx scripts/check-contrast.ts"
   },
   "dependencies": {
     "@aegis/policy": "workspace:*",

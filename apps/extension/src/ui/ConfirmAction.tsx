@@ -1,8 +1,15 @@
 // design.md §9.4 (T-3.31) — the confirmation card. 60s timeout → deny; no "always allow" in the
 // first build. The on-page outline (closed shadow root, injected content-side) is a separate
 // concern from this card — this component only renders the panel-side half.
+//
+// phase_ui_panel.md U1: reskinned onto the Card/Button primitives and design tokens; button order
+// (Allow once, then Deny) and every behaviour are unchanged from the original — the Deny-first
+// reorder (UI_DESIGN §7.6, UQ-2) is U7's job, together with masked values and the on-page outline.
 
 import { useEffect, useState } from 'preact/hooks';
+import { Card } from './primitives/Card';
+import { Button } from './primitives/Button';
+import { SealedText } from './primitives/SealedText';
 
 const TIMEOUT_MS = 60_000;
 
@@ -29,14 +36,20 @@ export function ConfirmAction({ description, risk, onDecide }: ConfirmActionProp
   }, [onDecide]);
 
   return (
-    <div role="alertdialog" style={{ border: '2px solid #d97706', borderRadius: 6, padding: 10, margin: '8px 0', background: '#fffbeb' }}>
-      <p style={{ margin: '0 0 6px', fontWeight: 600 }}>Confirmation needed ({risk} risk)</p>
-      <p style={{ margin: '0 0 8px' }}>{description}</p>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button onClick={() => onDecide(true)}>Allow once</button>
-        <button onClick={() => onDecide(false)}>Deny</button>
-        <span style={{ marginLeft: 'auto', color: '#666', fontSize: 11 }}>{secondsLeft}s</span>
+    <Card tone="warn" role="alertdialog" aria-label={`Confirmation needed, ${risk} risk`}>
+      <p class="a-card__title">Confirmation needed ({risk} risk)</p>
+      <p class="a-card__body">
+        <SealedText text={description} />
+      </p>
+      <div class="a-card__actions">
+        <Button variant="primary" onClick={() => onDecide(true)}>
+          Allow once
+        </Button>
+        <Button variant="secondary" onClick={() => onDecide(false)}>
+          Deny
+        </Button>
+        <span class="a-card__timer">{secondsLeft}s</span>
       </div>
-    </div>
+    </Card>
   );
 }

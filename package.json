@@ -15,7 +15,7 @@
     "gen:protocol": "pnpm --filter @aegis/protocol generate",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "lint": "eslint . && pnpm -r lint && pnpm --filter @aegis/extension check:no-network"
+    "lint": "eslint . && pnpm -r lint && pnpm --filter @aegis/extension check:no-network && pnpm --filter @aegis/extension check:contrast"
   },
   "devDependencies": {
     "eslint": "^10.10.0",

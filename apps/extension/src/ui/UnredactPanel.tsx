@@ -3,9 +3,14 @@
 // `redactions[]` (a bare, non-resolvable `⟪ENTITY⟫` has no ref to un-redact at all) with a reason
 // field, since `Session.unredact` records that reason to the ledger — a reason is asked for here,
 // not defaulted, so the audit trail says something a reviewer can actually use.
+//
+// phase_ui_panel.md U1: classes instead of inline styles. The collapsed-by-default section and
+// the inline confirm step before sending (UI_DESIGN §7.9f, "the one user action that increases
+// egress") are U5.
 
 import { useState } from 'preact/hooks';
 import type { SanitizedContext } from '@aegis/protocol';
+import { Button } from './primitives/Button';
 
 export interface UnredactPanelProps {
   redactions: SanitizedContext['redactions'];
@@ -30,15 +35,15 @@ export function UnredactPanel({ redactions, onUnredact }: UnredactPanelProps) {
   if (refs.length === 0) return null;
 
   return (
-    <div style={{ fontSize: 12, margin: '8px 0', border: '1px solid #ddd', borderRadius: 4, padding: 6 }}>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>Un-redact a region for this session</div>
+    <div class="a-unredact">
+      <div class="a-unredact__title">Un-redact a region for this session</div>
       {refs.map(({ ref, entity }) => (
-        <div key={ref} style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '4px 0' }}>
-          <span style={{ flex: '0 0 140px' }}>
+        <div key={ref} class="a-unredact__row">
+          <span class="a-unredact__label">
             {entity} {ref}
           </span>
           {done.has(ref) ? (
-            <span style={{ color: '#080' }}>un-redacted</span>
+            <span class="a-unredact__done">un-redacted</span>
           ) : (
             <>
               <input
@@ -46,9 +51,10 @@ export function UnredactPanel({ redactions, onUnredact }: UnredactPanelProps) {
                 placeholder="reason"
                 value={reasons[ref] ?? ''}
                 onInput={(e) => setReasons((prev) => ({ ...prev, [ref]: (e.target as HTMLInputElement).value }))}
-                style={{ flex: 1 }}
+                class="a-input"
               />
-              <button
+              <Button
+                variant="secondary"
                 disabled={!(reasons[ref] ?? '').trim()}
                 onClick={() => {
                   onUnredact(ref, (reasons[ref] ?? '').trim());
@@ -56,7 +62,7 @@ export function UnredactPanel({ redactions, onUnredact }: UnredactPanelProps) {
                 }}
               >
                 Un-redact
-              </button>
+              </Button>
             </>
           )}
         </div>

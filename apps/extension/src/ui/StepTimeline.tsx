@@ -1,33 +1,31 @@
 // phase_2_spine.md §7 (T-2.27) — one card per step, per-stage timings summing to the step total
 // (design.md's milestone demo script: "Step 1 — observe 7 ms · sanitize 1 ms · guard 0 ms ·
 // server 640 ms · validate 2 ms · act 9 ms").
+//
+// phase_ui_panel.md U1: classes instead of inline styles, and `STAGE_ORDER`/`stepTotal` now come
+// from `stages.ts` (previously duplicated verbatim in this file and MetricsBar.tsx). Always
+// showing this in the Timeline tab regardless of the Debug overlay setting is U3.
+
 import type { StepRecord } from '../host/session';
+import { STAGE_ORDER, stepTotal } from './stages';
 
 export interface StepTimelineProps {
   steps: StepRecord[];
 }
 
-const STAGE_ORDER: Array<keyof StepRecord['stageTimings']> = ['observe', 'perceive', 'sanitize', 'guard', 'server', 'validate', 'act'];
-
-function stepTotal(step: StepRecord): number {
-  return STAGE_ORDER.reduce((sum, stage) => sum + step.stageTimings[stage], 0);
-}
-
 export function StepTimeline({ steps }: StepTimelineProps) {
   if (steps.length === 0) {
-    return <p style={{ color: '#666' }}>No steps yet.</p>;
+    return <p class="a-text-muted">No steps yet.</p>;
   }
   return (
-    <ol style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+    <ol class="a-timeline">
       {steps.map((step) => (
-        <li key={step.stepId} style={{ border: '1px solid #ddd', borderRadius: 4, padding: 8, marginBottom: 6 }}>
-          <div style={{ fontWeight: 600 }}>
+        <li key={step.stepId} class="a-timeline__item">
+          <div class="a-timeline__title">
             Step {step.stepIndex} — {step.outcome} ({stepTotal(step).toFixed(0)} ms)
           </div>
-          <div style={{ color: '#666', fontSize: 12 }}>
-            {STAGE_ORDER.map((stage) => `${stage} ${step.stageTimings[stage].toFixed(0)}ms`).join(' · ')}
-          </div>
-          <div style={{ fontSize: 12 }}>{step.actionsPlanned} action(s) planned</div>
+          <div class="a-timeline__stages">{STAGE_ORDER.map((stage) => `${stage} ${step.stageTimings[stage].toFixed(0)}ms`).join(' · ')}</div>
+          <div class="a-timeline__actions">{step.actionsPlanned} action(s) planned</div>
         </li>
       ))}
     </ol>

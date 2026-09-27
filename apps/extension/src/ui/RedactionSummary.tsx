@@ -1,7 +1,11 @@
 // design.md §12.1/§13.1 (T-3.33) — redaction counts by entity and channel, plus the coverage
 // triple, for the step whose payload is shown.
+//
+// phase_ui_panel.md U1: classes instead of inline styles, `formatPercent` instead of a hand-rolled
+// Math.round. Sensitivity-ordered chips and the channel breakdown disclosure are U5/§7.9b.
 
 import type { SanitizedContext } from '@aegis/protocol';
+import { formatPercent } from './format';
 
 export interface RedactionSummaryProps {
   redactions: SanitizedContext['redactions'];
@@ -19,13 +23,11 @@ export function RedactionSummary({ redactions, coverage }: RedactionSummaryProps
   const entries = Object.entries(byEntity);
 
   return (
-    <div style={{ fontSize: 12, margin: '8px 0' }}>
-      <p style={{ margin: '0 0 4px', fontWeight: 600 }}>
-        Redactions: {entries.length === 0 ? '0' : entries.map(([e, n]) => `${e} ${n}`).join(' · ')}
-      </p>
-      <p style={{ margin: 0, color: '#666' }}>
-        Coverage — cleared {Math.round(coverage.cleared * 100)}% · redacted {Math.round(coverage.redacted * 100)}% · unanalysed{' '}
-        {Math.round(coverage.unanalysed * 100)}%
+    <div class="a-summary">
+      <p class="a-summary__line">Redactions: {entries.length === 0 ? '0' : entries.map(([e, n]) => `${e} ${n}`).join(' · ')}</p>
+      <p class="a-summary__coverage">
+        Coverage — cleared {formatPercent(coverage.cleared)} · redacted {formatPercent(coverage.redacted)} · unanalysed{' '}
+        {formatPercent(coverage.unanalysed)}
       </p>
     </div>
   );

@@ -4,9 +4,15 @@
 // left, the image the server received." Side-by-side is a two-column flex layout, not a
 // dedicated image-diff widget — no image-comparison UI was built, only a plain `<img>` of the
 // composed bytes, which already carries everything the milestone description asks to see.
+//
+// phase_ui_panel.md U1: classes instead of inline styles; the raw JSON's content
+// (`JSON.stringify(payload, null, 2)`, UI_DESIGN §15's "no reformatting that changes content") is
+// byte-for-byte unchanged — it is evidence, not decoration. The headline strip, step picker and
+// full-width image are U5.
 
 import { useState } from 'preact/hooks';
 import type { SanitizedContext } from '@aegis/protocol';
+import { Button } from './primitives/Button';
 
 export interface PayloadViewerProps {
   payload: SanitizedContext;
@@ -17,25 +23,19 @@ export function PayloadViewer({ payload }: PayloadViewerProps) {
   const image = payload.image;
 
   return (
-    <div style={{ margin: '8px 0', fontSize: 12 }}>
-      <button onClick={() => setExpanded((v) => !v)}>{expanded ? 'Hide' : 'Show'} exact bytes sent</button>
+    <div class="a-payload">
+      <Button variant="ghost" onClick={() => setExpanded((v) => !v)}>
+        {expanded ? 'Hide' : 'Show'} exact bytes sent
+      </Button>
       {expanded && (
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div class="a-payload__panes">
           {image && (
-            <div style={{ flex: '0 0 auto' }}>
-              <img
-                src={`data:image/webp;base64,${image.data}`}
-                alt="Sanitized image sent to the server"
-                style={{ maxWidth: 240, border: '1px solid #333' }}
-              />
-              <div style={{ color: '#666', maxWidth: 240 }}>{image.legend}</div>
+            <div class="a-payload__image-wrap">
+              <img src={`data:image/webp;base64,${image.data}`} alt="Sanitized image sent to the server" class="a-payload__image" />
+              <div class="a-payload__legend">{image.legend}</div>
             </div>
           )}
-          <pre
-            style={{ flex: 1, background: '#111', color: '#eee', padding: 8, borderRadius: 4, overflow: 'auto', maxHeight: 300, fontSize: 11 }}
-          >
-            {JSON.stringify(payload, null, 2)}
-          </pre>
+          <pre class="a-payload__json">{JSON.stringify(payload, null, 2)}</pre>
         </div>
       )}
     </div>

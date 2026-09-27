@@ -2,10 +2,15 @@
 // less. `entityTypes` is passed in (from `defaultPolicy`'s own `entityClass` keys) rather than a
 // second hardcoded entity-type list living here — the base policy is already this project's one
 // real source for "every entity type that exists."
+//
+// phase_ui_panel.md U1: classes instead of the ROW_STYLE/LABEL_STYLE inline-style constants (the
+// same `.a-field`/`.a-field__label` classes Field.tsx wraps, so the row layout is identical).
+// Grouping into sections, segmented controls, Test connection, Theme and Projector mode are U9.
 
 import { useState } from 'preact/hooks';
 import type { EntityType } from '@aegis/recognizers';
 import type { AlwaysRedactMap, BackendPref, NerProfile, Settings as SettingsValue } from '../host/settings/store';
+import { Button } from './primitives/Button';
 
 export interface SettingsProps {
   value: SettingsValue;
@@ -13,9 +18,6 @@ export interface SettingsProps {
   onSave(next: SettingsValue): void;
   onClose(): void;
 }
-
-const ROW_STYLE = { display: 'flex', alignItems: 'center', gap: 8, margin: '6px 0' };
-const LABEL_STYLE = { flex: '0 0 140px', color: '#333' };
 
 export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps) {
   const [draft, setDraft] = useState<SettingsValue>(value);
@@ -32,11 +34,11 @@ export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps)
   }
 
   return (
-    <div style={{ padding: 12, fontSize: 13, maxWidth: 480 }}>
-      <h3 style={{ margin: '0 0 8px' }}>Settings</h3>
+    <div class="a-panel a-panel__body">
+      <h3 class="a-title">Settings</h3>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-server-url">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-server-url">
           Server URL
         </label>
         <input
@@ -44,12 +46,12 @@ export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps)
           type="text"
           value={draft.serverUrl}
           onInput={(e) => set('serverUrl', (e.target as HTMLInputElement).value)}
-          style={{ flex: 1 }}
+          class="a-input"
         />
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-access-token">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-access-token">
           Access token
         </label>
         <input
@@ -57,50 +59,47 @@ export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps)
           type="password"
           value={draft.accessToken}
           onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
-          style={{ flex: 1 }}
+          class="a-input"
         />
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-backend">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-backend">
           Backend
         </label>
-        <select
-          id="settings-backend"
-          value={draft.backend}
-          onChange={(e) => set('backend', (e.target as HTMLSelectElement).value as BackendPref)}
-        >
+        <select id="settings-backend" value={draft.backend} onChange={(e) => set('backend', (e.target as HTMLSelectElement).value as BackendPref)} class="a-select">
           <option value="auto">auto</option>
           <option value="webgpu">WebGPU</option>
           <option value="wasm">WASM</option>
         </select>
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-ner-profile">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-ner-profile">
           NER profile
         </label>
         <select
           id="settings-ner-profile"
           value={draft.nerProfile}
           onChange={(e) => set('nerProfile', (e.target as HTMLSelectElement).value as NerProfile)}
+          class="a-select"
         >
           <option value="S">S</option>
           <option value="L">L</option>
         </select>
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-policy">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-policy">
           Policy
         </label>
-        <select id="settings-policy" value={draft.policyId} onChange={(e) => set('policyId', (e.target as HTMLSelectElement).value)}>
+        <select id="settings-policy" value={draft.policyId} onChange={(e) => set('policyId', (e.target as HTMLSelectElement).value)} class="a-select">
           <option value="default">default</option>
         </select>
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-debug-overlay">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-debug-overlay">
           Debug overlay
         </label>
         <input
@@ -111,8 +110,8 @@ export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps)
         />
       </div>
 
-      <div style={ROW_STYLE}>
-        <label style={LABEL_STYLE} htmlFor="settings-show-raw-payload">
+      <div class="a-field">
+        <label class="a-field__label" for="settings-show-raw-payload">
           Show raw payload
         </label>
         <input
@@ -123,27 +122,31 @@ export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps)
         />
       </div>
 
-      <div style={{ margin: '10px 0 4px', color: '#333' }}>Per-type redaction policy</div>
-      <div style={{ maxHeight: 180, overflow: 'auto', border: '1px solid #ddd', padding: 6, borderRadius: 4 }}>
+      <div class="a-settings__section-title">Per-type redaction policy</div>
+      <div class="a-entity-list">
         {entityTypes.map((entity) => (
-          <div key={entity} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+          <div key={entity} class="a-entity-row">
             <input
               id={`settings-always-redact-${entity}`}
               type="checkbox"
               checked={draft.alwaysRedact[entity] === true}
               onChange={(e) => setAlwaysRedact(entity, (e.target as HTMLInputElement).checked)}
             />
-            <label htmlFor={`settings-always-redact-${entity}`} style={{ flex: 1 }}>
+            <label for={`settings-always-redact-${entity}`} class="a-entity-row__label">
               {entity}
             </label>
-            <span style={{ color: '#888' }}>{draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}</span>
+            <span class="a-entity-row__state">{draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}</span>
           </div>
         ))}
       </div>
 
-      <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-        <button onClick={() => onSave(draft)}>Save</button>
-        <button onClick={onClose}>Close</button>
+      <div class="a-settings__actions">
+        <Button variant="primary" onClick={() => onSave(draft)}>
+          Save
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          Close
+        </Button>
       </div>
     </div>
   );

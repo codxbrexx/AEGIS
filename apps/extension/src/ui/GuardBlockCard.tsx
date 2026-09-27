@@ -1,5 +1,12 @@
 // design.md §7.6/§7.4 (T-3.34) — shown when the guard blocks a step. Rule, entity and count are
 // exactly what the ledger recorded (design.md's "counts, never values").
+//
+// phase_ui_panel.md U1: reskinned onto Card/Button; content and button order (Retry, then Stop)
+// unchanged. The real guard count (replacing a caller-supplied `count`) and the plain-language
+// sentence per rule are U6/U.20.
+
+import { Card } from './primitives/Card';
+import { Button } from './primitives/Button';
 
 export interface GuardBlockCardProps {
   rule: string;
@@ -11,17 +18,21 @@ export interface GuardBlockCardProps {
 
 export function GuardBlockCard({ rule, entity, count, onRetry, onStop }: GuardBlockCardProps) {
   return (
-    <div role="alert" style={{ border: '2px solid #b00020', borderRadius: 6, padding: 10, margin: '8px 0', background: '#fef2f2' }}>
-      <p style={{ margin: '0 0 6px', fontWeight: 600, color: '#b00020' }}>
+    <Card tone="danger" role="alert">
+      <p class="a-card__title">
         Blocked — {rule}
         {entity ? `, entity ${entity}` : ''}
         {count > 1 ? `, count ${count}` : ''}
       </p>
-      <p style={{ margin: '0 0 8px', fontSize: 12, color: '#555' }}>Nothing was sent. The step stopped.</p>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button onClick={onRetry}>Retry</button>
-        <button onClick={onStop}>Stop</button>
+      <p class="a-card__body a-text-sm a-text-muted">Nothing was sent. The step stopped.</p>
+      <div class="a-card__actions">
+        <Button variant="secondary" onClick={onRetry}>
+          Retry
+        </Button>
+        <Button variant="danger" onClick={onStop}>
+          Stop
+        </Button>
       </div>
-    </div>
+    </Card>
   );
 }

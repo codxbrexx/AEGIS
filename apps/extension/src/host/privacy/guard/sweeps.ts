@@ -13,34 +13,40 @@ import { normalizedContains } from './normalize-contains';
 export interface GuardBlock {
   rule: 'VAULT_LEAK' | 'PATTERN' | 'SCHEMA' | 'ID_SHAPE';
   entity?: EntityType;
+  /** How many offending values the sweep found (phase_ui_panel.md §5.3). A count, never a value. */
+  count: number;
 }
 
 const CLASS_ORDER: Sensitivity[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
-/** Step 3: every value the vault knows about, searched for in the outgoing bytes. */
+/** Step 3: every value the vault knows about, searched for in the outgoing bytes. The sweep checks
+ * every value rather than stopping at the first so the block can say how many leaked. */
 export function vaultLeakSweep(vault: Vault, bytes: string): GuardBlock | null {
+  let count = 0;
   for (const normalized of vault.normalizedValues()) {
-    if (normalizedContains(bytes, normalized)) {
-      return { rule: 'VAULT_LEAK' };
-    }
+    if (normalizedContains(bytes, normalized)) count += 1;
   }
-  return null;
+  return count > 0 ? { rule: 'VAULT_LEAK', count } : null;
 }
 
 /** Step 4: recognizers where class ≥ HIGH run again, over the final payload's strings —
  * independently of whatever detected (or failed to detect) them the first time. */
+/** `entity` is the first recognizer that matched (recognizer order); `count` is every valid match
+ * across all of them. */
 export function patternResweep(policy: Policy, bytes: string): GuardBlock | null {
   const highOrAbove = new Set(['HIGH', 'CRITICAL']);
   const normalized = normalizeForMatching(bytes);
+  let first: EntityType | undefined;
+  let count = 0;
   for (const recognizer of ALL_RECOGNIZERS) {
     if (!highOrAbove.has(entityClass(policy, recognizer.entity))) continue;
     for (const match of recognizer.find(normalized)) {
-      if (match.valid) {
-        return { rule: 'PATTERN', entity: recognizer.entity };
-      }
+      if (!match.valid) continue;
+      first ??= recognizer.entity;
+      count += 1;
     }
   }
-  return null;
+  return first ? { rule: 'PATTERN', entity: first, count } : null;
 }
 
 export function classAtLeast(a: Sensitivity, b: Sensitivity): boolean {

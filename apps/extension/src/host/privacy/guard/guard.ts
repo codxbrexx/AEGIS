@@ -11,10 +11,18 @@ import type { Vault } from '../vault';
 import type { Box } from '../types';
 import { patternResweep, vaultLeakSweep } from './sweeps';
 import { runImageRescan, type ImageRescanDeps } from './image-rescan';
-import { checkForCanaries } from './canary';
+import { checkForCanaries, countCanaries } from './canary';
+
+export type GuardRule = 'SCHEMA' | 'ID_SHAPE' | 'VAULT_LEAK' | 'PATTERN' | 'CANARY';
 
 export class GuardBlockedError extends Error {
-  constructor(public readonly rule: 'SCHEMA' | 'ID_SHAPE' | 'VAULT_LEAK' | 'PATTERN' | 'CANARY', public readonly entity?: string) {
+  /** `count`: how many offending items the failing rule found (schema errors, malformed ids, leaked
+   * vault values, pattern matches or canaries). Never a value (design.md §15: counts, never values). */
+  constructor(
+    public readonly rule: GuardRule,
+    public readonly entity?: string,
+    public readonly count = 1,
+  ) {
     super(`GUARD_BLOCK_${rule}`);
     this.name = 'GuardBlockedError';
   }
@@ -80,18 +88,19 @@ const PLACEHOLDER_REF_RE = /^⟪[A-Z_]+#[0-9]+⟫$/;
 /** Step 2: every id-like field must match its opaque pattern. Schema validation (step 1) already
  * enforces these patterns via regex `$ref`s, but this runs as an explicit second, independent
  * check — defence in depth, not a duplicate of trust in the same code path. */
-function checkIdShapes(payload: SanitizedContext): boolean {
+function countBadIdShapes(payload: SanitizedContext): number {
+  let bad = 0;
   for (const node of payload.nodes) {
-    if (!NODE_ID_RE.test(node.id)) return false;
-    if (node.value?.kind === 'placeholder' && !PLACEHOLDER_REF_RE.test(node.value.ref)) return false;
+    if (!NODE_ID_RE.test(node.id)) bad += 1;
+    if (node.value?.kind === 'placeholder' && !PLACEHOLDER_REF_RE.test(node.value.ref)) bad += 1;
   }
   for (const run of payload.text) {
-    if (!TEXT_RUN_ID_RE.test(run.id)) return false;
+    if (!TEXT_RUN_ID_RE.test(run.id)) bad += 1;
   }
   for (const r of payload.redactions) {
-    if (r.ref != null && !PLACEHOLDER_REF_RE.test(r.ref)) return false;
+    if (r.ref != null && !PLACEHOLDER_REF_RE.test(r.ref)) bad += 1;
   }
-  return true;
+  return bad;
 }
 
 function canonicalBytes(payload: SanitizedContext): string {
@@ -102,23 +111,24 @@ function canonicalBytes(payload: SanitizedContext): string {
 export async function guard(payload: SanitizedContext, policy: Policy, vault: Vault, deps: GuardDeps = {}): Promise<GuardedPayload> {
   const schemaResult = validators.sanitizedContext(payload);
   if (!schemaResult.valid) {
-    throw new GuardBlockedError('SCHEMA');
+    throw new GuardBlockedError('SCHEMA', undefined, Math.max(1, schemaResult.errors.length));
   }
 
-  if (!checkIdShapes(payload)) {
-    throw new GuardBlockedError('ID_SHAPE');
+  const badIds = countBadIdShapes(payload);
+  if (badIds > 0) {
+    throw new GuardBlockedError('ID_SHAPE', undefined, badIds);
   }
 
   const bytes = canonicalBytes(payload);
 
   const leak = vaultLeakSweep(vault, bytes);
   if (leak) {
-    throw new GuardBlockedError('VAULT_LEAK');
+    throw new GuardBlockedError('VAULT_LEAK', undefined, leak.count);
   }
 
   const pattern = patternResweep(policy, bytes);
   if (pattern) {
-    throw new GuardBlockedError('PATTERN', pattern.entity);
+    throw new GuardBlockedError('PATTERN', pattern.entity, pattern.count);
   }
 
   const afterStep5 = await runStep5(payload, deps);
@@ -127,7 +137,7 @@ export async function guard(payload: SanitizedContext, policy: Policy, vault: Va
   // bytes regardless of what step 5 did to the image (canaries are a text-only check here).
   if (deps.canaries && deps.canaries.length > 0) {
     const hit = checkForCanaries(bytes, deps.canaries);
-    if (hit) throw new GuardBlockedError('CANARY');
+    if (hit) throw new GuardBlockedError('CANARY', undefined, countCanaries(bytes, deps.canaries));
   }
 
   return brand(afterStep5);

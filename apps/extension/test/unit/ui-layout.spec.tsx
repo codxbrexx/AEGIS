@@ -9,6 +9,7 @@ import { StatusZone } from '../../src/ui/StatusZone';
 import { initialModel, panelReducer, type PanelAction, type PanelModel } from '../../src/ui/store';
 import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
 import type { SessionEvent } from '../../src/host/session';
+import { noopStatusActions } from './status-actions';
 
 // Every mounted container is removed after each test: several tests mount more than once, and
 // duplicate ids (tab-report, …) left in the document make jsdom resolve `#id …` selectors against
@@ -41,13 +42,10 @@ function props(model: PanelModel, overrides: Partial<AppProps> = {}): AppProps {
     showRawPayload: true,
     onStart: () => {},
     onStop: () => {},
-    onOpenSettings: () => {},
     onSelectTab: () => {},
     onSelectStep: () => {},
-    onConfirmDecision: () => {},
-    onGuardRetry: () => {},
-    onGuardStop: () => {},
     onUnredact: () => {},
+    ...noopStatusActions(),
     ...overrides,
   };
 }
@@ -70,7 +68,7 @@ describe('layout structure', () => {
 
 describe('StatusZone — one card, pinned or flowing (U.10)', () => {
   const confirming = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'Type your AADHAAR (•••••••#12) into "Aadhaar"?' }));
-  const handlers = { onConfirmDecision: () => {}, onGuardRetry: () => {}, onGuardStop: () => {} };
+  const handlers = { actions: noopStatusActions() };
 
   it('a confirmation renders in the pinned slot and NOT in the flow slot', () => {
     const pinned = mount(<StatusZone model={confirming} slot="pinned" {...handlers} />);
@@ -80,7 +78,7 @@ describe('StatusZone — one card, pinned or flowing (U.10)', () => {
   });
 
   it('a guard block pins; a running card flows', () => {
-    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR' }));
+    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR', count: 1 }));
     expect(mount(<StatusZone model={blocked} slot="pinned" {...handlers} />).querySelector('[role="alert"]')).not.toBeNull();
     expect(mount(<StatusZone model={blocked} slot="flow" {...handlers} />).textContent).toBe('');
     const running = run(initialModel(), { type: 'state_set', state: 'running' });
@@ -118,9 +116,11 @@ describe('StatusZone — one card, pinned or flowing (U.10)', () => {
     expect(el.querySelector('.a-sticky-top img')).toBeNull();
   });
 
-  it('an error shows its code; an unnamed error still shows a card', () => {
-    expect(mount(<StatusZone model={run(initialModel(), { type: 'failed', code: 'NO_ACTIVE_TAB' })} slot="flow" {...handlers} />).textContent).toContain('Error: NO_ACTIVE_TAB');
-    expect(mount(<StatusZone model={run(initialModel(), { type: 'failed', code: null })} slot="flow" {...handlers} />).textContent).toBe('Error');
+  it('an error shows its sentence and code; an unnamed error still shows a card', () => {
+    const named = mount(<StatusZone model={run(initialModel(), { type: 'failed', code: 'NO_ACTIVE_TAB' })} slot="flow" {...handlers} />).textContent;
+    expect(named).toContain('Open a web page first');
+    expect(named).toContain('NO_ACTIVE_TAB');
+    expect(mount(<StatusZone model={run(initialModel(), { type: 'failed', code: null })} slot="flow" {...handlers} />).textContent).toContain('lost its connection to the page');
   });
 });
 

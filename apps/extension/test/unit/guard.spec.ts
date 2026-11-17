@@ -124,3 +124,54 @@ describe('brand (T-3.25)', () => {
     expect(isBranded(branded)).toBe(true);
   });
 });
+
+// phase_ui_panel.md §5.3 / U.20: the block card shows how many offending items the rule found. The
+// count is the guard's own, never a caller's guess.
+describe('guard() — block count (U.20)', () => {
+  async function blockOf(payload: SanitizedContext, vault = new Vault(), canaries?: string[]): Promise<GuardBlockedError> {
+    try {
+      await guard(payload, defaultPolicy, vault, { canaries });
+    } catch (e) {
+      return e as GuardBlockedError;
+    }
+    throw new Error('expected a block');
+  }
+  const run = (text: string, id = 't-1') => ({ id, box: [0, 0, 10, 10] as [number, number, number, number], text });
+
+  it('VAULT_LEAK counts every distinct leaked vault value, not just the first', async () => {
+    const vault = new Vault();
+    vault.mint('EMAIL', 'first@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    vault.mint('EMAIL', 'second@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    vault.mint('EMAIL', 'unused@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    const block = await blockOf(fakePayload({ text: [run('first@example.com and second@example.com, again first@example.com')] }), vault);
+    expect(block.rule).toBe('VAULT_LEAK');
+    expect(block.count).toBe(2);
+  });
+
+  it('a single leak counts 1', async () => {
+    const vault = new Vault();
+    vault.mint('EMAIL', 'first@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    expect((await blockOf(fakePayload({ text: [run('first@example.com')] }), vault)).count).toBe(1);
+  });
+
+  it('PATTERN counts every valid match; the entity is the first one found', async () => {
+    const a = validAadhaar();
+    const block = await blockOf(fakePayload({ text: [run(`one ${a}`), run(`two ${a}`, 't-2')] }));
+    expect(block.rule).toBe('PATTERN');
+    expect(block.entity).toBe('AADHAAR');
+    expect(block.count).toBe(2);
+  });
+
+  it('a malformed id is blocked with a count of at least 1', async () => {
+    // The schema enforces the id patterns too, so this is caught as SCHEMA before ID_SHAPE runs.
+    const block = await blockOf(fakePayload({ text: [run('x', 'bad-1'), run('y', 'bad-2')] }));
+    expect(['SCHEMA', 'ID_SHAPE']).toContain(block.rule);
+    expect(block.count).toBeGreaterThanOrEqual(1);
+  });
+
+  it('CANARY counts the distinct canaries present', async () => {
+    const block = await blockOf(fakePayload({ text: [run('CANARYAAAA1111 CANARYBBBB2222 CANARYAAAA1111')] }), new Vault(), ['CANARYAAAA1111', 'CANARYBBBB2222', 'CANARYCCCC3333']);
+    expect(block.rule).toBe('CANARY');
+    expect(block.count).toBe(2);
+  });
+});

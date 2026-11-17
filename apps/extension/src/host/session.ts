@@ -33,13 +33,13 @@ import { attachImage } from './privacy/context/attach-image';
 import { buildSanitizedContext, collectFreeTextSources } from './privacy/context/builder';
 import { GuardBlockedError, guard } from './privacy/guard/guard';
 import type { ImageRescanDeps } from './privacy/guard/image-rescan';
-import { Vault } from './privacy/vault';
+import { Vault, type ResolveFailureCode } from './privacy/vault';
 import type { PerceptionClient } from './perception-client/client';
 import { GeometryDigestGuard } from './capture/digest';
 import { runPerceptionStep, type CaptureFn } from './perception-client/run-step';
 import type { AblationArm } from '../shared/ablation';
 import type { BudgetReasonCode } from '../shared/errors';
-import type { GraphMessage, WireScreenNode } from '../shared/messages';
+import type { GraphMessage, PreflightFailureReason, WireScreenNode } from '../shared/messages';
 import type { Box } from '../shared/worker-protocol';
 
 export interface StepStageTimings {
@@ -62,6 +62,17 @@ export interface StepRecord {
   outcome: 'acted' | 'done' | 'stopped' | 'blocked' | 'validation_failed';
 }
 
+/** Why a task ended without `done`. Closed vocabulary: the panel keys its copy off it (UI_DESIGN
+ * §12). The last three are action-level refusals that end the task (see `actOnPlan`). */
+export type SessionStopReason =
+  | BudgetReasonCode
+  | 'BLOCKED'
+  | 'SERVER_ERROR'
+  | 'CANCELLED'
+  | 'CONFIRM_DECLINED'
+  | ResolveFailureCode
+  | PreflightFailureReason;
+
 export type SessionEvent =
   | { type: 'state'; state: ReturnType<Controller['getState']> }
   /** A pipeline stage has just begun (phase_ui_panel.md U4). Emitted by the step loop at the real
@@ -74,10 +85,11 @@ export type SessionEvent =
   | { type: 'step'; step: StepRecord }
   | { type: 'report'; title?: string; content: string }
   | { type: 'ask_user'; question: string }
-  | { type: 'stopped'; reason: BudgetReasonCode | 'BLOCKED' | 'SERVER_ERROR' | 'CANCELLED' }
+  | { type: 'stopped'; reason: SessionStopReason }
   | { type: 'done'; summary?: string }
   | { type: 'confirmation_required'; risk: RiskLevel; description: string }
-  | { type: 'guard_blocked'; rule: string; entity?: string }
+  /** `count`: how many offending items the guard's failing rule found (phase_ui_panel.md §5.3). */
+  | { type: 'guard_blocked'; rule: string; entity?: string; count: number }
   | { type: 'rehydration_rejected'; code: string }
   | { type: 'sanitized_preview'; payload: ReturnType<typeof buildSanitizedContext> };
 
@@ -147,7 +159,7 @@ export class Session {
   private readonly vault = new Vault();
   private readonly ledger = new Ledger();
   private pendingGraph: PendingGraph | null = null;
-  private pendingActions = new Map<string, { resolveOk: (ok: boolean, reason?: string) => void }>();
+  private pendingActions = new Map<string, { resolveOk: (ok: boolean, reason?: PreflightFailureReason) => void }>();
   private lastGraphMessage: GraphMessage | null = null;
   private allSeenNodes = new Map<string, WireScreenNode>();
   private history: { step_id: string; actions: { op: string }[]; outcome: string }[] = [];
@@ -218,7 +230,7 @@ export class Session {
     this.pendingGraph = null;
   }
 
-  onActionResult(actionId: string, ok: boolean, reason?: string): void {
+  onActionResult(actionId: string, ok: boolean, reason?: PreflightFailureReason): void {
     this.pendingActions.get(actionId)?.resolveOk(ok, reason);
     this.pendingActions.delete(actionId);
   }
@@ -237,7 +249,11 @@ export class Session {
     this.deps.onEvent({ type: 'stage', stage, stepIndex, maxSteps: this.maxSteps, at: this.now() });
   }
 
-  private stop(reason: BudgetReasonCode): void {
+  private stop(reason: SessionStopReason): void {
+    // A task ends once. Stop during a confirmation cancels the task AND settles the prompt as denied
+    // (main.tsx); without this the denial would add a second terminal event after CANCELLED.
+    const state = this.controller.getState();
+    if (state === 'CANCELLED' || state === 'STOPPED' || state === 'DONE') return;
     this.controller.send({ type: 'stop' });
     this.vault.clear();
     this.emitState();
@@ -251,7 +267,7 @@ export class Session {
     });
   }
 
-  private dispatchAndAwait(actionId: string, action: Parameters<ContentPortClient['dispatchAction']>[1]): Promise<{ ok: boolean; reason?: string }> {
+  private dispatchAndAwait(actionId: string, action: Parameters<ContentPortClient['dispatchAction']>[1]): Promise<{ ok: boolean; reason?: PreflightFailureReason }> {
     return new Promise((resolve) => {
       this.pendingActions.set(actionId, { resolveOk: (ok, reason) => resolve({ ok, reason }) });
       this.deps.contentPort.dispatchAction(actionId, action);
@@ -482,14 +498,14 @@ export class Session {
           stepId,
           payload: context,
           timings,
-          guardVerdict: { ok: false, rule: blocked.rule, entity: blocked.entity },
+          guardVerdict: { ok: false, rule: blocked.rule, entity: blocked.entity, count: blocked.count },
           policyVersion: this.policy.version,
           entityCountsByClass: countBy(context.redactions, (r) => r.class),
           entityCountsByChannel: countBy(context.redactions.flatMap((r) => r.sources), (s) => s),
           coverage: context.coverage,
         });
         this.emitState();
-        this.deps.onEvent({ type: 'guard_blocked', rule: blocked.rule, entity: blocked.entity });
+        this.deps.onEvent({ type: 'guard_blocked', rule: blocked.rule, entity: blocked.entity, count: blocked.count });
         this.deps.onEvent({ type: 'stopped', reason: 'BLOCKED' });
         return;
       }
@@ -573,7 +589,7 @@ export class Session {
    * six conditions, then dispatch with the real value. The value exists as a JS string only
    * between `resolveRehydration` returning and `dispatchAndAwait` handing it to the content
    * script — it is never placed in an event, a log, or `this.history`. */
-  private async resolveAndDispatchRehydration(req: { node: string; ref: string; clearFirst?: boolean }): Promise<{ ok: true } | { ok: false; code: string }> {
+  private async resolveAndDispatchRehydration(req: { node: string; ref: string; clearFirst?: boolean }): Promise<{ ok: true } | { ok: false; code: ResolveFailureCode | PreflightFailureReason }> {
     const targetNode = this.allSeenNodes.get(req.node);
     if (!targetNode) return { ok: false, code: 'NODE_UNRESOLVED' };
 
@@ -627,10 +643,9 @@ export class Session {
           this.deps.onEvent({ type: 'rehydration_rejected', code: resolved.code });
           this.history.push({ step_id: '', actions: [{ op: 'type' }], outcome: `REHYDRATE_${resolved.code}` });
           const decision = this.reconcile.decide(false);
-          if (decision.action === 'stop') {
-            this.stop(decision.reason);
-            return 'stopped';
-          }
+          // [A] U6: `reobserve` is not built (this returns from the step loop either way), so the
+          // task ends here. It used to end silently: no terminal event, vault not cleared.
+          this.stop(decision.action === 'stop' ? decision.reason : resolved.code);
           return 'stopped';
         }
         continue;
@@ -642,19 +657,20 @@ export class Session {
         const description = `${classified.action.op} on ${'node' in classified.action ? classified.action.node : 'the page'}`;
         this.deps.onEvent({ type: 'confirmation_required', risk: level, description });
         const approved = this.deps.confirm ? await this.deps.confirm(level, description) : true;
-        if (!approved) return 'stopped';
+        if (!approved) {
+          this.stop('CONFIRM_DECLINED');
+          return 'stopped';
+        }
       }
 
       const actionId = `a-${Math.random().toString(36).slice(2)}`;
       const result = await this.dispatchAndAwait(actionId, classified.action);
       if (!result.ok) {
         const decision = this.reconcile.decide(false);
-        if (decision.action === 'stop') {
-          this.stop(decision.reason);
-          return 'stopped';
-        }
-        // Not locally repairable in Phase 2's design (see this file's top-of-file note) — the
-        // whole plan is abandoned and the next loop iteration re-observes and re-sends.
+        // Not locally repairable in Phase 2's design (see this file's top-of-file note). The plan
+        // is abandoned; re-observing and re-sending is not built (the step loop returns on
+        // 'stopped'), so the task ends with the page's own reason [A] U6. It used to end silently.
+        this.stop(decision.action === 'stop' ? decision.reason : (result.reason ?? 'NODE_UNRESOLVED'));
         return 'stopped';
       }
     }

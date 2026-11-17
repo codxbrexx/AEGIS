@@ -1095,3 +1095,65 @@ textarea {
   color: var(--text-muted);
   font-size: var(--fs-sm);
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * State cards (U6): permission, error, guard block, done, idle (UI_DESIGN §6.1, §6.2, §6.7, §6.8,
+ * §7.7, §7.8)
+ * --------------------------------------------------------------------------------------------- */
+.a-text-ok {
+  color: var(--ok);
+}
+.a-text-warn {
+  color: var(--warn);
+}
+/* A card title led by an icon: the icon sits on the first line and long titles wrap beside it. */
+.a-card__title--icon {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.a-card__title--icon svg {
+  flex: none;
+  margin-top: 0.2em;
+}
+/* Three buttons do not fit one row at 320 px; let them wrap instead of overflowing. */
+.a-card__actions--wrap {
+  flex-wrap: wrap;
+}
+/* Reason codes come after the sentence, small and mono (UI_DESIGN §11). */
+.a-reason-code {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  overflow-wrap: anywhere;
+}
+.a-reason-code code {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.a-permission__host {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.a-done__refs {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.a-done code,
+.a-error-card code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.a-idle {
+  margin: var(--sp-2) 0;
+}
+.a-idle__last {
+  margin: var(--sp-1) 0 0;
+}

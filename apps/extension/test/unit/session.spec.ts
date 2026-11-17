@@ -571,3 +571,131 @@ describe('Session — stage and plan events (U4)', () => {
     expect(JSON.stringify(plan)).not.toContain('SECRET-LITERAL-FROM-MODEL');
   });
 });
+
+// phase_ui_panel.md U6: every way a task can end must reach the panel as a terminal event. Three
+// paths used to return from the step loop silently, so the panel stayed on "Running" for good and
+// the vault was not cleared (design.md §8: cleared when the task ends).
+describe('Session — every task end emits a terminal event (U6)', () => {
+  function terminal(events: SessionEvent[]): SessionEvent[] {
+    return events.filter((e) => e.type === 'stopped' || e.type === 'done');
+  }
+
+  it('Deny on a confirmation stops the task with CONFIRM_DECLINED and dispatches nothing', async () => {
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'click_point', x: 5, y: 5, label: 'Sign in' }] });
+    const { session, events, port } = buildSession(sendToGateway, graphResponder, { confirm: () => Promise.resolve(false) });
+
+    await session.start('click somewhere');
+
+    expect(events.some((e) => e.type === 'confirmation_required')).toBe(true);
+    expect(terminal(events)).toEqual([{ type: 'stopped', reason: 'CONFIRM_DECLINED' }]);
+    expect(session.getState()).toBe('STOPPED');
+    expect(port.sent.some((m) => (m as { type?: string }).type === 'dispatch-action')).toBe(false);
+  });
+
+  it('Stop during a confirmation ends with CANCELLED only: the cancelled prompt is not also a "decline"', async () => {
+    // main.tsx settles a pending confirmation as denied when the task is stopped. That denial must
+    // not produce a second terminal event (found in a real-browser run, U6).
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'click_point', x: 5, y: 5, label: 'Sign in' }] });
+    // eslint-disable-next-line prefer-const
+    let session!: Session;
+    const built = buildSession(sendToGateway, graphResponder, {
+      confirm: () => {
+        session.cancel();
+        return Promise.resolve(false);
+      },
+    });
+    session = built.session;
+
+    await session.start('click somewhere');
+
+    expect(terminal(built.events)).toEqual([{ type: 'stopped', reason: 'CANCELLED' }]);
+    expect(session.getState()).toBe('CANCELLED');
+  });
+
+  it('an action the page refuses stops the task with the page’s own reason code', async () => {
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'click', node: 'n-1' }] });
+    const refuses = (sent: unknown, emit: (m: unknown) => void) => {
+      const msg = sent as { type: string; actionId?: string };
+      if (msg.type === 'dispatch-action') return emit({ type: 'action-result', actionId: msg.actionId, ok: false, reason: 'HIT_TEST_FAILED' });
+      graphResponder(sent, emit);
+    };
+    const { session, events } = buildSession(sendToGateway, refuses);
+
+    await session.start('click sign in');
+
+    expect(terminal(events)).toEqual([{ type: 'stopped', reason: 'HIT_TEST_FAILED' }]);
+    expect(session.getState()).toBe('STOPPED');
+  });
+
+  it('a refused rehydration stops the task with the vault’s reason code', async () => {
+    // A ref the vault never minted: resolveFor refuses it with REF_UNKNOWN.
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'type', node: 'n-1', ref: '⟪EMAIL#9⟫' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+
+    await session.start('fill it');
+
+    expect(events.some((e) => e.type === 'rehydration_rejected')).toBe(true);
+    expect(terminal(events)).toHaveLength(1);
+    expect(terminal(events)[0]).toMatchObject({ type: 'stopped' });
+    expect(session.getState()).toBe('STOPPED');
+  });
+});
+
+describe('Session — guard_blocked carries the guard’s own count (U.20)', () => {
+  it('the event and the ledger verdict carry the same count', async () => {
+    const sendToGateway = vi.fn();
+    const respond = (sent: unknown, emit: (m: unknown) => void) => {
+      const msg = sent as { type: string };
+      if (msg.type !== 'extract') return;
+      emit({ type: 'graph', frame: 'f-0', nodes: [{ ...NODE, name: 'CANARYAAAA1111 and CANARYBBBB2222' }], removed: [], textRuns: [], privacyEpoch: 0, reason: 'initial', hostileDynamic: false });
+    };
+    const { session, events } = buildSession(sendToGateway, respond, { canaries: ['CANARYAAAA1111', 'CANARYBBBB2222', 'CANARYCCCC3333'] });
+
+    await session.start('report');
+
+    expect(sendToGateway).not.toHaveBeenCalled();
+    expect(events).toContainEqual({ type: 'guard_blocked', rule: 'CANARY', entity: undefined, count: 2 });
+    expect(session.getLedger().latest()?.guardVerdict).toEqual({ ok: false, rule: 'CANARY', entity: undefined, count: 2 });
+  });
+});
+
+// U.21: the done card's "Export ledger" saves `getLedger().export()` verbatim. The ledger holds
+// placeholders, counts and sanitized payloads; the export must carry no vault value.
+describe('Ledger export (U.21)', () => {
+  it('PRIVACY: the downloaded file equals getLedger().export() and contains no vault value', async () => {
+    const { downloadJson } = await import('../../src/ui/download');
+    // eslint-disable-next-line prefer-const
+    let session!: Session;
+    let call = 0;
+    const sendToGateway = vi.fn().mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        const value = session.getLedger().latest()!.payload.nodes[0]!.value as { ref?: string };
+        return { step_id: 's-1', actions: [{ op: 'type', node: 'n-2', ref: value.ref }] };
+      }
+      return { step_id: 's-2', actions: [{ op: 'done' }] };
+    });
+    const built = buildSession(sendToGateway, emailGraphResponder);
+    session = built.session;
+    await session.start('report contact info');
+
+    let saved: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      saved = blob as Blob;
+      return 'blob:test';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const entries = session.getLedger().export();
+    downloadJson('aegis-ledger.json', entries);
+    const text = await saved!.text();
+
+    expect(text).toBe(JSON.stringify(entries, null, 2));
+    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(entries)));
+    expect(text).toMatch(/⟪EMAIL#\d+⟫/); // the export is not trivially empty: it holds the placeholder…
+    expect(text).not.toContain('user@example.com'); // …and never the value
+    expect(text.toLowerCase()).not.toContain('user@example.com'.toLowerCase());
+    vi.restoreAllMocks();
+  });
+});

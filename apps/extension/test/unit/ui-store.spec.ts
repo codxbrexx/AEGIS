@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { SessionEvent, StepRecord } from '../../src/host/session';
-import { initialModel, isTaskLive, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
+import { distinctRefs, initialModel, isTaskLive, keptRefs, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
 
 function payload(stepId = 's-1'): SanitizedContext {
   return {
@@ -86,10 +86,10 @@ describe('panelReducer — one case per SessionEvent type', () => {
     expect(next.report).toEqual({ content: 'All set' });
   });
 
-  it('guard_blocked: panel is blocked and the rule/entity are kept', () => {
-    const next = run(initialModel(), session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR' }));
+  it('guard_blocked: panel is blocked and the rule/entity/count are kept', () => {
+    const next = run(initialModel(), session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR', count: 3 }));
     expect(next.panelState).toBe('blocked');
-    expect(next.guardBlock).toEqual({ rule: 'VAULT_LEAK', entity: 'AADHAAR' });
+    expect(next.guardBlock).toEqual({ rule: 'VAULT_LEAK', entity: 'AADHAAR', count: 3 });
   });
 
   it('confirmation_required: panel awaits, card data kept', () => {
@@ -117,7 +117,7 @@ describe('panelReducer — one case per SessionEvent type', () => {
   });
 
   it('stopped BLOCKED: the guard-block card stays (it is the evidence)', () => {
-    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'PATTERN' }), session({ type: 'stopped', reason: 'BLOCKED' }));
+    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'PATTERN', count: 1 }), session({ type: 'stopped', reason: 'BLOCKED' }));
     expect(blocked.guardBlock).not.toBeNull();
     expect(blocked.errorCode).toBe('BLOCKED');
   });
@@ -139,7 +139,7 @@ describe('panelReducer — direct actions', () => {
       initialModel('timeline'),
       session({ type: 'step', step: step() }, payload()),
       session({ type: 'report', content: 'old' }),
-      session({ type: 'guard_blocked', rule: 'SCHEMA' }),
+      session({ type: 'guard_blocked', rule: 'SCHEMA', count: 1 }),
       { type: 'failed', code: 'X' },
     );
     const next = run(dirty, { type: 'task_started' });
@@ -164,7 +164,7 @@ describe('panelReducer — direct actions', () => {
   });
 
   it('guard_dismissed clears the card', () => {
-    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'SCHEMA' }));
+    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'SCHEMA', count: 1 }));
     expect(run(blocked, { type: 'guard_dismissed' }).guardBlock).toBeNull();
   });
 });
@@ -221,7 +221,7 @@ describe('selectStatusCard — precedence (U.10)', () => {
   });
 
   it('full order: guard block > confirmation > ask user > error > permission > loading > running > done > idle', () => {
-    const all = withAll({ guardBlock: { rule: 'R' }, confirm: { risk: 'low', description: 'd' }, askUser: { question: 'q' }, panelState: 'error' });
+    const all = withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'low', description: 'd' }, askUser: { question: 'q' }, panelState: 'error' });
     const order: string[] = [];
     let m: PanelModel = all;
     order.push(selectStatusCard(m));
@@ -235,7 +235,7 @@ describe('selectStatusCard — precedence (U.10)', () => {
   });
 
   it('guard block outranks everything, including a pending confirmation', () => {
-    expect(selectStatusCard(withAll({ guardBlock: { rule: 'R' }, confirm: { risk: 'high', description: 'd' } }))).toBe('guard-block');
+    expect(selectStatusCard(withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'high', description: 'd' } }))).toBe('guard-block');
   });
 
   it('only the decision cards pin under the task bar', () => {
@@ -340,7 +340,7 @@ describe('selectFlowCard — a decision card does not hide the step it pauses (U
   });
 
   it('a guard block never keeps a step card (the task has stopped)', () => {
-    expect(selectFlowCard(run(live, session({ type: 'guard_blocked', rule: 'R' }), session({ type: 'stopped', reason: 'BLOCKED' })))).toBeNull();
+    expect(selectFlowCard(run(live, session({ type: 'guard_blocked', rule: 'R', count: 1 }), session({ type: 'stopped', reason: 'BLOCKED' })))).toBeNull();
   });
 
   it('non-pinned cards flow exactly as before', () => {
@@ -376,13 +376,13 @@ describe('payload entries and their honest status (U5)', () => {
   });
 
   it('PRIVACY: a guard block records the step as blocked with NO payload (it may hold the caught value)', () => {
-    const next = run(initialModel(), { type: 'session', event: { type: 'stage', stage: 'guard', stepIndex: 3, maxSteps: 30, at: 0 } }, session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR' }));
+    const next = run(initialModel(), { type: 'session', event: { type: 'stage', stage: 'guard', stepIndex: 3, maxSteps: 30, at: 0 } }, session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR', count: 1 }));
     expect(next.payloads).toHaveLength(1);
     expect(next.payloads[0]).toMatchObject({ stepId: 's-3', status: 'blocked', payload: null, blocked: { rule: 'VAULT_LEAK', entity: 'AADHAAR' } });
   });
 
   it('a blocked step with no live step falls back to the next step number', () => {
-    const next = run(initialModel(), session({ type: 'step', step: step(1) }, payload('s-1')), session({ type: 'guard_blocked', rule: 'SCHEMA' }));
+    const next = run(initialModel(), session({ type: 'step', step: step(1) }, payload('s-1')), session({ type: 'guard_blocked', rule: 'SCHEMA', count: 1 }));
     expect(next.payloads.map((p) => p.stepId)).toEqual(['s-1', 's-2']);
   });
 
@@ -466,7 +466,107 @@ describe('a payload is "sent" as soon as the server has answered, not when the s
   });
 
   it('does not touch a blocked or already-sent entry', () => {
-    const blocked = run(initialModel(), stage('guard'), session({ type: 'guard_blocked', rule: 'R' }), stage('validate'));
+    const blocked = run(initialModel(), stage('guard'), session({ type: 'guard_blocked', rule: 'R', count: 1 }), stage('validate'));
     expect(blocked.payloads[0]?.status).toBe('blocked');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// U6: permission, error, done and guard cards.
+// ---------------------------------------------------------------------------------------------
+
+describe('U6 — permission', () => {
+  it('permission_needed shows the permission card with the origin; refused keeps the card', () => {
+    const needed = run(initialModel(), { type: 'task_started' }, { type: 'permission_needed', origin: 'https://example.gov.in' });
+    expect(selectStatusCard(needed)).toBe('permission');
+    expect(needed.permission).toEqual({ origin: 'https://example.gov.in', refused: false });
+    const refused = run(needed, { type: 'permission_refused' });
+    expect(selectStatusCard(refused)).toBe('permission');
+    expect(refused.permission?.refused).toBe(true);
+  });
+
+  it('cancel returns to idle; a stray cancel outside the permission state changes nothing', () => {
+    const needed = run(initialModel(), { type: 'permission_needed', origin: 'https://a.test' });
+    expect(run(needed, { type: 'permission_cancelled' }).panelState).toBe('idle');
+    const running = run(initialModel(), { type: 'state_set', state: 'running' });
+    expect(run(running, { type: 'permission_cancelled' })).toBe(running);
+  });
+
+  it('a new task clears an old permission prompt', () => {
+    const needed = run(initialModel(), { type: 'permission_needed', origin: 'https://a.test' }, { type: 'permission_refused' });
+    expect(run(needed, { type: 'task_started' }).permission).toBeNull();
+  });
+});
+
+describe('U6 — guard card', () => {
+  it('dismissing after the BLOCKED stop goes quietly to idle, not to a second card about the same thing', () => {
+    const blocked = run(initialModel(), session({ type: 'guard_blocked', rule: 'PATTERN', entity: 'PAN', count: 2 }), session({ type: 'stopped', reason: 'BLOCKED' }));
+    expect(selectStatusCard(blocked)).toBe('guard-block');
+    const dismissed = run(blocked, { type: 'guard_dismissed' });
+    expect(dismissed.panelState).toBe('idle');
+    expect(selectStatusCard(dismissed)).toBe('idle');
+  });
+
+  it('view_blocked opens Server saw on the blocked step, even after picking another step', () => {
+    let m = run(initialModel(), session({ type: 'sanitized_preview', payload: payload('s-1') }), session({ type: 'step', step: step(1) }), session({ type: 'stage', stage: 'observe', stepIndex: 2, maxSteps: 30, at: 0 }));
+    m = run(m, session({ type: 'guard_blocked', rule: 'VAULT_LEAK', count: 1 }), { type: 'step_selected', stepId: 's-1' }, { type: 'tab_selected', tab: 'timeline' });
+    const viewed = run(m, { type: 'view_blocked' });
+    expect(viewed.activeTab).toBe('server');
+    expect(viewed.selectedStep).toBe('s-2');
+    expect(selectedEntry(viewed)?.status).toBe('blocked');
+  });
+
+  it('view_blocked with no blocked step changes nothing', () => {
+    const m = initialModel();
+    expect(run(m, { type: 'view_blocked' })).toBe(m);
+  });
+});
+
+describe('U6 — done card and last task', () => {
+  const p1 = { redactions: [{ ref: '⟪AADHAAR#1⟫' }, { ref: null }, { ref: '⟪EMAIL#2⟫' }] };
+  const p2 = { redactions: [{ ref: '⟪EMAIL#2⟫' }, { ref: '⟪FACE#3⟫' }] };
+
+  it('distinctRefs: first-seen order, no duplicates, no null refs', () => {
+    expect(distinctRefs([p1, p2] as never)).toEqual(['⟪AADHAAR#1⟫', '⟪EMAIL#2⟫', '⟪FACE#3⟫']);
+    expect(distinctRefs([])).toEqual([]);
+  });
+
+  it('done records the ledger refs and the end time; total = end - start', () => {
+    const m = run(initialModel(), { type: 'task_started', at: 1000 }, { type: 'session', event: { type: 'done' }, ledgerRefs: ['⟪AADHAAR#1⟫'], at: 8400 });
+    expect(m.doneRefs).toEqual(['⟪AADHAAR#1⟫']);
+    expect(m.endedAt! - m.startedAt!).toBe(7400);
+  });
+
+  it('an un-redacted ref is not counted as kept on the device', () => {
+    expect(keptRefs({ doneRefs: ['⟪A#1⟫', '⟪B#2⟫'], unredacted: ['⟪B#2⟫'] })).toEqual(['⟪A#1⟫']);
+  });
+
+  it('new_task: idle, clean slate, one-line summary of the run, and a fresh task bar', () => {
+    let m = run(initialModel(), { type: 'task_started', at: 0 }, session({ type: 'sanitized_preview', payload: payload('s-1') }), session({ type: 'step', step: step(1) }));
+    m = run(m, { type: 'unredacted', ref: '⟪B#2⟫' }, { type: 'session', event: { type: 'done', summary: 'ok' }, ledgerRefs: ['⟪A#1⟫', '⟪B#2⟫'], at: 5000 });
+    const next = run(m, { type: 'new_task' });
+    expect(next.panelState).toBe('idle');
+    expect(next.payloads).toEqual([]);
+    expect(next.report).toBeNull();
+    expect(next.lastTask).toEqual({ steps: 1, durationMs: 5000, kept: 1 });
+    expect(next.inputEpoch).toBe(m.inputEpoch + 1);
+    expect(next.activeTab).toBe('server'); // done had moved to Report; a new task starts on Server saw
+  });
+
+  it('new_task only acts on a finished task', () => {
+    const running = run(initialModel(), { type: 'state_set', state: 'running' });
+    expect(run(running, { type: 'new_task' })).toBe(running);
+  });
+
+  it('starting a task clears the last-task line but keeps the task bar epoch', () => {
+    const idle = { ...initialModel(), lastTask: { steps: 2, durationMs: 10, kept: 0 }, inputEpoch: 3 };
+    const started = run(idle, { type: 'task_started', at: 1 });
+    expect(started.lastTask).toBeNull();
+    expect(started.inputEpoch).toBe(3);
+  });
+
+  it('a stop records the end time too', () => {
+    const m = run(initialModel(), { type: 'task_started', at: 10 }, { type: 'session', event: { type: 'stopped', reason: 'SERVER_ERROR' }, at: 40 });
+    expect(m.endedAt).toBe(40);
   });
 });

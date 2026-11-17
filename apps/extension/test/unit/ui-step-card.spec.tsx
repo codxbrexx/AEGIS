@@ -7,6 +7,7 @@ import { App, type AppProps } from '../../src/ui/App';
 import { StepCard } from '../../src/ui/StepCard';
 import { initialModel, panelReducer, type LiveStep, type PanelAction, type PanelModel } from '../../src/ui/store';
 import type { SessionEvent } from '../../src/host/session';
+import { noopStatusActions } from './status-actions';
 
 const mounted: HTMLDivElement[] = [];
 afterEach(() => {
@@ -191,7 +192,7 @@ describe('StepCard inside the App (U4 wiring)', () => {
   const run = (model: PanelModel, ...actions: PanelAction[]) => actions.reduce(panelReducer, model);
   const props = (model: PanelModel): AppProps => ({
     model, health: 'ok', backend: null, modelsLoadedMB: null, memory: null, showRawPayload: true,
-    onStart: () => {}, onStop: () => {}, onOpenSettings: () => {}, onSelectTab: () => {}, onSelectStep: () => {}, onConfirmDecision: () => {}, onGuardRetry: () => {}, onGuardStop: () => {}, onUnredact: () => {},
+    onStart: () => {}, onStop: () => {}, onSelectTab: () => {}, onSelectStep: () => {}, onUnredact: () => {}, ...noopStatusActions(),
   });
 
   it('a running task shows the step card in the flow area', () => {

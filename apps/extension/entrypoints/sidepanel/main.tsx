@@ -2,12 +2,13 @@ import './style.css';
 import { render } from 'preact';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { ContentPortClient, connectToTab } from '../../src/host/port';
-import { ensureHostPermission } from '../../src/host/platform/capabilities';
+import { ensureHostPermission, requestHostPermission } from '../../src/host/platform/capabilities';
 import { createGatewayClient } from '../../src/host/egress/gateway-client';
 import { Session, type SessionEvent } from '../../src/host/session';
 import { PerceptionClient } from '../../src/host/perception-client/client';
 import { App as PanelApp } from '../../src/ui/App';
-import { initialModel, isTaskLive, panelReducer } from '../../src/ui/store';
+import { distinctRefs, initialModel, isTaskLive, panelReducer } from '../../src/ui/store';
+import { downloadJson, ledgerFilename } from '../../src/ui/download';
 import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
 import { useHealth } from '../../src/ui/useHealth';
 import { readMemory, type MemoryReading } from '../../src/ui/memory';
@@ -146,6 +147,9 @@ function App() {
   const panelState = model.panelState;
   const [session, setSession] = useState<Session | null>(null);
   const confirmResolveRef = useRef<((allowed: boolean) => void) | null>(null);
+  // The last task's text, for "Run again" and for resuming after "Grant access" (U6). Kept in a ref,
+  // not in the view model: the panel never needs to render it, and it is the user's own words.
+  const lastRunRef = useRef<{ task: string; canaries?: readonly string[] } | null>(null);
   const [perceptionBackend, setPerceptionBackend] = useState<'webgpu' | 'wasm' | null>(null);
   // `null` = no model has loaded yet; the footer shows "—" rather than a made-up 0.0 MB (UX-6).
   const [modelsLoadedMB, setModelsLoadedMB] = useState<number | null>(null);
@@ -207,25 +211,31 @@ function App() {
   }
 
   function handleSessionEvent(event: SessionEvent, activeSession: Session): void {
-    if (event.type === 'stopped' || event.type === 'done') denyPendingConfirmation();
+    const ended = event.type === 'stopped' || event.type === 'done';
+    if (ended) denyPendingConfirmation();
     // The `step` event does not carry its payload; the ledger does (design.md §8).
     const ledgerPayload = event.type === 'step' ? (activeSession.getLedger().latest()?.payload ?? null) : undefined;
-    dispatch({ type: 'session', event, ledgerPayload });
+    // The done card lists refs from the ledger, not the vault (cleared when the task ends).
+    const ledgerRefs = ended ? distinctRefs(activeSession.getLedger().export().map((entry) => entry.payload)) : undefined;
+    dispatch({ type: 'session', event, ledgerPayload, ledgerRefs, at: Date.now() });
   }
 
   async function handleStart(task: string, canaries?: readonly string[]): Promise<void> {
-    dispatch({ type: 'task_started' });
+    dispatch({ type: 'task_started', at: Date.now() });
+    lastRunRef.current = { task, canaries };
 
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !tab.url) {
-      dispatch({ type: 'failed', code: 'NO_ACTIVE_TAB' });
+      dispatch({ type: 'failed', code: 'NO_ACTIVE_TAB', at: Date.now() });
       return;
     }
 
     const origin = new URL(tab.url).origin;
-    const permissionState = await ensureHostPermission(browser.permissions, origin);
+    // A request outside a user gesture is rejected outright (Chrome throws), for example when the
+    // eval harness starts the task. Fail closed into the permission card, whose button is a gesture.
+    const permissionState = await ensureHostPermission(browser.permissions, origin).catch(() => 'denied' as const);
     if (permissionState === 'denied') {
-      dispatch({ type: 'state_set', state: 'no-permission' });
+      dispatch({ type: 'permission_needed', origin });
       return;
     }
 
@@ -234,7 +244,7 @@ function App() {
     try {
       created = await gateway.openSession();
     } catch {
-      dispatch({ type: 'failed', code: 'GATEWAY_UNREACHABLE' });
+      dispatch({ type: 'failed', code: 'GATEWAY_UNREACHABLE', at: Date.now() });
       return;
     }
 
@@ -289,7 +299,7 @@ function App() {
     const contentPort = new ContentPortClient(port, {
       onGraph: (m) => newSession.onGraph(m),
       onActionResult: (m) => newSession.onActionResult(m.actionId, m.ok, m.reason),
-      onDisconnect: () => dispatch({ type: 'failed', code: null }),
+      onDisconnect: () => dispatch({ type: 'failed', code: null, at: Date.now() }),
     });
 
     newSession = new Session({
@@ -321,6 +331,29 @@ function App() {
 
   function handleStop(): void {
     session?.cancel();
+  }
+
+  function runAgain(): void {
+    const last = lastRunRef.current;
+    if (last) void handleStart(last.task, last.canaries);
+  }
+
+  /** UI_DESIGN §6.2. Requests first, synchronously inside the click (see `requestHostPermission`),
+   * then resumes the same task without a second click on Run. */
+  function grantAccess(): void {
+    const origin = model.permission?.origin;
+    if (!origin) return;
+    requestHostPermission(browser.permissions, origin).then(
+      (granted) => (granted ? runAgain() : dispatch({ type: 'permission_refused' })),
+      () => dispatch({ type: 'permission_refused' }),
+    );
+  }
+
+  function exportLedger(): void {
+    // `export()` is exactly what the eval harness reads (`__aegisLedgerExport`): placeholders,
+    // counts and sanitized payloads, never a vault value (design.md §8).
+    const entries = sessionRef.current?.getLedger().export();
+    if (entries) downloadJson(ledgerFilename(new Date()), entries);
   }
 
   // Stable identity on purpose: ConfirmAction's 60 s countdown effect depends on `onDecide`, so a
@@ -373,11 +406,15 @@ function App() {
       onOpenSettings={() => setSettingsOpen(true)}
       onSelectTab={(tab) => dispatch({ type: 'tab_selected', tab })}
       onConfirmDecision={handleConfirmDecision}
-      onGuardRetry={() => dispatch({ type: 'guard_dismissed' })}
-      onGuardStop={() => {
-        dispatch({ type: 'guard_dismissed' });
-        session?.cancel();
-      }}
+      onViewBlocked={() => dispatch({ type: 'view_blocked' })}
+      onRunAgain={runAgain}
+      // The session already stopped with BLOCKED when the card appeared; nothing left to cancel.
+      onDismissGuard={() => dispatch({ type: 'guard_dismissed' })}
+      onGrantAccess={grantAccess}
+      onCancelPermission={() => dispatch({ type: 'permission_cancelled' })}
+      onReloadPanel={() => location.reload()}
+      onExportLedger={exportLedger}
+      onNewTask={() => dispatch({ type: 'new_task' })}
       onSelectStep={(stepId) => dispatch({ type: 'step_selected', stepId })}
       onUnredact={(ref, reason) => {
         // Only record it as un-redacted if the session actually accepted the ref.

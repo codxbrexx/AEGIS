@@ -68,7 +68,21 @@ export interface PanelModel {
   /** Reason code of the last failure. Only shown while `panelState === 'error'`. `null` = a
    * failure whose cause the session did not name (for example the content port dropped). */
   errorCode: string | null;
-  guardBlock: { rule: string; entity?: string } | null;
+  guardBlock: { rule: string; entity?: string; count: number } | null;
+  /** Set when the site needs host permission. `origin` is scheme + host only, never a path or query
+   * (URLs can carry sensitive query strings, UI_DESIGN §6.2). `refused`: the user said no to the
+   * browser prompt from the card. */
+  permission: { origin: string; refused: boolean } | null;
+  /** Session-clock times of the task's start and end, for the done card's total. */
+  startedAt: number | null;
+  endedAt: number | null;
+  /** Distinct refs minted during the task, read from the ledger when it finishes (UI_DESIGN §6.8).
+   * Placeholders only: the vault is already cleared by then. */
+  doneRefs: string[];
+  /** The previous run, collapsed to one line on the idle card after "New task" (UI_DESIGN §6.1). */
+  lastTask: LastTask | null;
+  /** Bumped by "New task" so the task bar starts empty and takes focus. */
+  inputEpoch: number;
   confirm: { risk: 'low' | 'medium' | 'high'; description: string } | null;
   askUser: { question: string } | null;
   /** `null` until the first `stage` event of a task. Kept after the step ends (it shows the
@@ -77,6 +91,13 @@ export interface PanelModel {
   activeTab: TabId;
   /** The Report tab shows a dot when content arrived while another tab was open. */
   reportUnseen: boolean;
+}
+
+export interface LastTask {
+  steps: number;
+  durationMs: number | null;
+  /** Refs that stayed on the device: minted, and not un-redacted by the user. */
+  kept: number;
 }
 
 export function initialModel(activeTab: TabId = 'server'): PanelModel {
@@ -89,6 +110,12 @@ export function initialModel(activeTab: TabId = 'server'): PanelModel {
     report: null,
     errorCode: null,
     guardBlock: null,
+    permission: null,
+    startedAt: null,
+    endedAt: null,
+    doneRefs: [],
+    lastTask: null,
+    inputEpoch: 0,
     confirm: null,
     askUser: null,
     live: null,
@@ -98,14 +125,22 @@ export function initialModel(activeTab: TabId = 'server'): PanelModel {
 }
 
 export type PanelAction =
-  /** A new task begins: clears everything from the previous one. */
-  | { type: 'task_started' }
+  /** A new task begins: clears everything from the previous one. `at` is the session clock. */
+  | { type: 'task_started'; at?: number }
   /** Direct transitions `main.tsx` makes outside the session's own event stream. */
-  | { type: 'state_set'; state: 'no-permission' | 'running' | 'idle' }
-  | { type: 'failed'; code: string | null }
+  | { type: 'state_set'; state: 'running' | 'idle' }
+  | { type: 'failed'; code: string | null; at?: number }
+  | { type: 'permission_needed'; origin: string }
+  | { type: 'permission_refused' }
+  | { type: 'permission_cancelled' }
   /** `ledgerPayload` is the ledger's latest payload, read by the caller when a `step` event fires
-   * (the event itself does not carry it). */
-  | { type: 'session'; event: SessionEvent; ledgerPayload?: SanitizedContext | null }
+   * (the event itself does not carry it). `ledgerRefs` is the distinct refs across the ledger, read
+   * when the task finishes. `at` is when the caller received the event. */
+  | { type: 'session'; event: SessionEvent; ledgerPayload?: SanitizedContext | null; ledgerRefs?: string[]; at?: number }
+  /** "View blocked payload" on the guard card: the proof tab, on the blocked step. */
+  | { type: 'view_blocked' }
+  /** "New task" on the done card: back to idle, keeping a one-line summary of this run. */
+  | { type: 'new_task' }
   | { type: 'confirm_decided' }
   | { type: 'step_selected'; stepId: string | null }
   | { type: 'unredacted'; ref: string }
@@ -118,13 +153,43 @@ export function panelReducer(model: PanelModel, action: PanelAction): PanelModel
       return {
         ...initialModel('server'), // UI_DESIGN §3: Server saw while a task is running
         panelState: 'loading',
+        startedAt: action.at ?? null,
+        inputEpoch: model.inputEpoch,
       };
 
     case 'state_set':
       return { ...model, panelState: action.state };
 
     case 'failed':
-      return { ...model, panelState: 'error', errorCode: action.code };
+      return { ...model, panelState: 'error', errorCode: action.code, endedAt: action.at ?? model.endedAt };
+
+    case 'permission_needed':
+      return { ...model, panelState: 'no-permission', permission: { origin: action.origin, refused: false } };
+
+    case 'permission_refused':
+      return model.permission ? { ...model, permission: { ...model.permission, refused: true } } : model;
+
+    case 'permission_cancelled':
+      return model.panelState === 'no-permission' ? { ...model, panelState: 'idle', permission: null } : model;
+
+    case 'view_blocked': {
+      const blocked = model.payloads.findLast((p) => p.status === 'blocked');
+      return blocked ? { ...model, activeTab: 'server', selectedStep: blocked.stepId } : model;
+    }
+
+    case 'new_task':
+      // From an error card ("New task" on a budget stop) there is no finished run to summarise.
+      if (model.panelState === 'error') return { ...initialModel(model.activeTab), inputEpoch: model.inputEpoch + 1 };
+      if (model.panelState !== 'done') return model;
+      return {
+        ...initialModel(model.activeTab === 'report' ? 'server' : model.activeTab),
+        lastTask: {
+          steps: model.steps.length,
+          durationMs: model.startedAt !== null && model.endedAt !== null ? model.endedAt - model.startedAt : null,
+          kept: keptRefs(model).length,
+        },
+        inputEpoch: model.inputEpoch + 1,
+      };
 
     case 'confirm_decided':
       // Only resume if we are still waiting. After Stop the card's own timeout can fire later;
@@ -142,13 +207,18 @@ export function panelReducer(model: PanelModel, action: PanelAction): PanelModel
       return model.unredacted.includes(action.ref) ? model : { ...model, unredacted: [...model.unredacted, action.ref] };
 
     case 'guard_dismissed':
-      return { ...model, guardBlock: null };
+      // The task already stopped with BLOCKED when the card appeared; once the card (the evidence)
+      // is dismissed, a second card saying the same thing would only be noise.
+      return model.panelState === 'error' && model.errorCode === 'BLOCKED' ? { ...model, guardBlock: null, panelState: 'idle', errorCode: null } : { ...model, guardBlock: null };
 
     case 'tab_selected':
       return { ...model, activeTab: action.tab, reportUnseen: action.tab === 'report' ? false : model.reportUnseen };
 
-    case 'session':
-      return reduceSessionEvent(model, action.event, action.ledgerPayload);
+    case 'session': {
+      const next = reduceSessionEvent(model, action.event, action.ledgerPayload);
+      if (action.event.type !== 'done' && action.event.type !== 'stopped') return next;
+      return { ...next, endedAt: action.at ?? next.endedAt, doneRefs: action.ledgerRefs ?? next.doneRefs };
+    }
   }
 }
 
@@ -216,7 +286,7 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
       return {
         ...model,
         panelState: 'blocked',
-        guardBlock: { rule: event.rule, entity: event.entity },
+        guardBlock: { rule: event.rule, entity: event.entity, count: event.count },
         payloads: upsertPayload(model.payloads, stepId, () => ({ stepId, status: 'blocked', payload: null, unredactedRefs: [], blocked: { rule: event.rule, entity: event.entity } })),
       };
     }
@@ -247,6 +317,20 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
  * so with a confirmation card open the only way out was Deny. */
 export function isTaskLive(panelState: PanelState): boolean {
   return panelState === 'loading' || panelState === 'running' || panelState === 'awaiting-confirmation' || panelState === 'blocked';
+}
+
+/** The refs the done card may say "stayed on this device": minted during the task and not
+ * un-redacted. An un-redacted value may have been sent in clear, so it is listed apart. */
+export function keptRefs(model: Pick<PanelModel, 'doneRefs' | 'unredacted'>): string[] {
+  return model.doneRefs.filter((ref) => !model.unredacted.includes(ref));
+}
+
+/** Distinct placeholder refs across a task's payloads, in first-seen order. Placeholders only,
+ * never values: this reads the ledger's sanitized payloads, not the vault. */
+export function distinctRefs(payloads: readonly Pick<SanitizedContext, 'redactions'>[]): string[] {
+  const seen = new Set<string>();
+  for (const payload of payloads) for (const r of payload.redactions) if (r.ref) seen.add(r.ref);
+  return [...seen];
 }
 
 /** Replaces the entry for `stepId` (or appends one), keeping step order. `build` may return `null`

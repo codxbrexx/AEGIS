@@ -13,7 +13,7 @@ import type { HealthState } from './useHealth';
 import type { MemoryReading } from './memory';
 import { Footer } from './Footer';
 import { Header } from './Header';
-import { StatusZone } from './StatusZone';
+import { StatusZone, type StatusActions } from './StatusZone';
 import { StepTimeline } from './StepTimeline';
 import { TaskInput } from './TaskInput';
 import { Tabs, type TabItem } from './primitives/Tabs';
@@ -21,7 +21,7 @@ import { ReportTab } from './tabs/ReportTab';
 import { ServerSawTab } from './tabs/ServerSawTab';
 import { isTaskLive, selectedEntry, TAB_IDS, type PanelModel, type TabId } from './store';
 
-export interface AppProps {
+export interface AppProps extends StatusActions {
   model: PanelModel;
   health: HealthState;
   backend: 'webgpu' | 'wasm' | null;
@@ -32,9 +32,6 @@ export interface AppProps {
   onStop: () => void;
   onOpenSettings: () => void;
   onSelectTab: (tab: TabId) => void;
-  onConfirmDecision: (allowed: boolean) => void;
-  onGuardRetry: () => void;
-  onGuardStop: () => void;
   onSelectStep: (stepId: string | null) => void;
   onUnredact: (ref: string, reason: string) => void;
 }
@@ -64,6 +61,17 @@ export function App(props: AppProps) {
       document.documentElement.style.removeProperty('--a-sticky-h');
     };
   }, []);
+  // "View blocked payload": the reducer switches to Server saw on the blocked step; focus follows, so
+  // keyboard and screen-reader users land on what they asked to see. Preact re-renders on a
+  // microtask, so a timeout runs after the new tab panel is in the DOM.
+  const tabpanelRef = useRef<HTMLDivElement>(null);
+  const actions: StatusActions = {
+    ...props,
+    onViewBlocked: () => {
+      props.onViewBlocked();
+      setTimeout(() => tabpanelRef.current?.focus(), 0);
+    },
+  };
   const tabs: TabItem[] = TAB_IDS.map((id) => ({ id, label: TAB_LABELS[id], badge: id === 'report' && model.reportUnseen }));
 
   return (
@@ -71,15 +79,16 @@ export function App(props: AppProps) {
       <Header health={props.health} backend={props.backend} onOpenSettings={props.onOpenSettings} />
 
       <div class="a-sticky-top" ref={stickyRef}>
-        <TaskInput running={isTaskLive(model.panelState)} onStart={props.onStart} onStop={props.onStop} />
-        <StatusZone model={model} slot="pinned" onConfirmDecision={props.onConfirmDecision} onGuardRetry={props.onGuardRetry} onGuardStop={props.onGuardStop} />
+        {/* Keyed by the epoch so "New task" gives an empty, focused task bar. */}
+        <TaskInput key={model.inputEpoch} running={isTaskLive(model.panelState)} onStart={props.onStart} onStop={props.onStop} />
+        <StatusZone model={model} slot="pinned" actions={actions} />
       </div>
 
       <div class="a-panel__body">
-        <StatusZone model={model} slot="flow" onConfirmDecision={props.onConfirmDecision} onGuardRetry={props.onGuardRetry} onGuardStop={props.onGuardStop} />
+        <StatusZone model={model} slot="flow" actions={actions} />
 
         <Tabs items={tabs} activeId={model.activeTab} onChange={(id) => props.onSelectTab(id as TabId)} />
-        <div class="a-tabpanel" role="tabpanel" id={`tabpanel-${model.activeTab}`} aria-labelledby={`tab-${model.activeTab}`} tabIndex={0}>
+        <div class="a-tabpanel" ref={tabpanelRef} role="tabpanel" id={`tabpanel-${model.activeTab}`} aria-labelledby={`tab-${model.activeTab}`} tabIndex={0}>
           {model.activeTab === 'server' && (
             <ServerSawTab
               entries={model.payloads}

@@ -31,6 +31,16 @@ export async function ensureHostPermission(permissions: PermissionsApi, origin: 
   return granted ? 'requested-and-granted' : 'denied';
 }
 
+/**
+ * U6 (UI_DESIGN §6.2): the permission card's "Grant access" button. Unlike `ensureHostPermission`,
+ * this calls `request()` synchronously, before any `await`: Firefox only shows the prompt when the
+ * call happens inside the user-input handler, and an awaited `contains()` first would leave it.
+ * Asking again when access is already granted is harmless (the browser resolves `true` silently).
+ */
+export function requestHostPermission(permissions: PermissionsApi, origin: string): Promise<boolean> {
+  return permissions.request({ origins: [`${origin}/*`] });
+}
+
 export interface RuntimeMessaging {
   addMessageListener(cb: (message: unknown) => void): void;
 }

@@ -4,7 +4,7 @@
 import type { SanitizedContext } from '@aegis/protocol';
 import type { StepStageTimings } from '../session';
 
-export type GuardVerdict = { ok: true } | { ok: false; rule: string; entity?: string };
+export type GuardVerdict = { ok: true } | { ok: false; rule: string; entity?: string; count: number };
 
 export interface LedgerEntry {
   stepId: string;

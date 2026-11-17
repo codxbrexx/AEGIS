@@ -7,7 +7,7 @@
 // (single-line input, trimmed task text, disabled while running) is unchanged. The textarea with
 // Enter/Shift+Enter and the "Stopping…" label are U2.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button } from './primitives/Button';
 
 export interface TaskInputProps {
@@ -19,10 +19,18 @@ export interface TaskInputProps {
 
 export function TaskInput({ running, disabled, onStart, onStop }: TaskInputProps) {
   const [task, setTask] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // UI_DESIGN §6.1: the task input has focus when the panel opens, and again after "New task"
+  // (the parent remounts this component with a new key).
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   return (
     <div class="a-taskbar">
       <input
+        ref={inputRef}
         type="text"
         value={task}
         disabled={running || disabled}

@@ -17,6 +17,7 @@ import { UnredactPanel } from '../../src/ui/UnredactPanel';
 import { ServerSawTab } from '../../src/ui/tabs/ServerSawTab';
 import { initialModel, panelReducer, type PanelAction, type PanelModel, type PayloadEntry } from '../../src/ui/store';
 import type { SessionEvent, StepRecord } from '../../src/host/session';
+import { noopStatusActions } from './status-actions';
 
 const mounted: HTMLDivElement[] = [];
 afterEach(() => {
@@ -429,7 +430,7 @@ describe('proof tab inside the App (U.15)', () => {
   const step = (n: number): StepRecord => ({ stepIndex: n, stepId: `s-${n}`, stageTimings: { observe: 1, perceive: 1, sanitize: 1, guard: 1, server: 1, validate: 1, act: 1 }, actionsPlanned: 1, outcome: 'acted' });
   const props = (model: PanelModel, over: Partial<AppProps> = {}): AppProps => ({
     model, health: 'ok', backend: null, modelsLoadedMB: null, memory: null, showRawPayload: true,
-    onStart: () => {}, onStop: () => {}, onOpenSettings: () => {}, onSelectTab: () => {}, onSelectStep: () => {}, onConfirmDecision: () => {}, onGuardRetry: () => {}, onGuardStop: () => {}, onUnredact: () => {}, ...over,
+    onStart: () => {}, onStop: () => {}, onSelectTab: () => {}, onSelectStep: () => {}, onUnredact: () => {}, ...noopStatusActions(), ...over,
   });
 
   it('shows the picked earlier step, not just the latest', () => {

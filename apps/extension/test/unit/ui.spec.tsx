@@ -61,17 +61,20 @@ describe('ConfirmAction (T-3.31 AC)', () => {
 });
 
 describe('GuardBlockCard (T-3.34 AC)', () => {
-  it('shows the rule and entity, and wires Retry/Stop', () => {
-    const onRetry = vi.fn();
-    const onStop = vi.fn();
-    const el = mount(<GuardBlockCard rule="VAULT_LEAK" entity="AADHAAR" count={1} onRetry={onRetry} onStop={onStop} />);
+  it('shows the rule and entity, and wires its three buttons', () => {
+    const onViewBlocked = vi.fn();
+    const onRunAgain = vi.fn();
+    const onDismiss = vi.fn();
+    const el = mount(<GuardBlockCard rule="VAULT_LEAK" entity="AADHAAR" count={1} onViewBlocked={onViewBlocked} onRunAgain={onRunAgain} onDismiss={onDismiss} />);
     expect(el.textContent).toContain('VAULT_LEAK');
     expect(el.textContent).toContain('AADHAAR');
-    const [retry, stop] = el.querySelectorAll('button');
-    retry!.dispatchEvent(new Event('click', { bubbles: true }));
-    stop!.dispatchEvent(new Event('click', { bubbles: true }));
-    expect(onRetry).toHaveBeenCalled();
-    expect(onStop).toHaveBeenCalled();
+    const [view, again, dismiss] = el.querySelectorAll('button');
+    view!.dispatchEvent(new Event('click', { bubbles: true }));
+    again!.dispatchEvent(new Event('click', { bubbles: true }));
+    dismiss!.dispatchEvent(new Event('click', { bubbles: true }));
+    expect(onViewBlocked).toHaveBeenCalledOnce();
+    expect(onRunAgain).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });
 

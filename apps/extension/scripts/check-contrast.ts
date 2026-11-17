@@ -131,6 +131,13 @@ const PAIRS: Pair[] = [
   { label: 'HIGH chip text on chip background', fg: 'warn', bg: 'surface' },
   { label: 'MEDIUM chip text on chip background', fg: 'accent', bg: 'surface' },
   { label: 'LOW chip text on chip background', fg: 'textMuted', bg: 'surface' },
+  // U6 state cards.
+  { label: 'done-card title (ok) on a raised card', fg: 'ok', bg: 'surfaceRaised' },
+  { label: 'un-redacted note (warn) on a raised card', fg: 'warn', bg: 'surfaceRaised' },
+  { label: 'permission-refused text (danger) on a raised card', fg: 'danger', bg: 'surfaceRaised' },
+  { label: 'body text on a danger card (guard block, error)', fg: 'text', bg: 'dangerBg' },
+  { label: 'reason-code line (muted) on a danger card', fg: 'textMuted', bg: 'dangerBg' },
+  { label: 'reason-code line (muted) on a raised card', fg: 'textMuted', bg: 'surfaceRaised' },
 ];
 
 function checkTheme(theme: Theme, name: string): string[] {

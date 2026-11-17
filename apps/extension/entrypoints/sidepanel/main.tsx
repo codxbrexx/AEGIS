@@ -1,6 +1,6 @@
 import './style.css';
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { ContentPortClient, connectToTab } from '../../src/host/port';
 import { ensureHostPermission } from '../../src/host/platform/capabilities';
 import { createGatewayClient } from '../../src/host/egress/gateway-client';
@@ -9,8 +9,10 @@ import { PerceptionClient } from '../../src/host/perception-client/client';
 import { panelStateLabel, type PanelState } from '../../src/ui/PanelStates';
 import { TaskInput } from '../../src/ui/TaskInput';
 import { StepTimeline } from '../../src/ui/StepTimeline';
-import { MetricsBar } from '../../src/ui/MetricsBar';
-import { ResourceBar } from '../../src/ui/ResourceBar';
+import { Header } from '../../src/ui/Header';
+import { Footer } from '../../src/ui/Footer';
+import { useHealth } from '../../src/ui/useHealth';
+import { readMemory, type MemoryReading } from '../../src/ui/memory';
 import { ReportView } from '../../src/ui/ReportView';
 import { ConfirmAction } from '../../src/ui/ConfirmAction';
 import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
@@ -18,7 +20,6 @@ import { PayloadViewer } from '../../src/ui/PayloadViewer';
 import { RedactionSummary } from '../../src/ui/RedactionSummary';
 import { UnredactPanel } from '../../src/ui/UnredactPanel';
 import { Settings } from '../../src/ui/Settings';
-import { Button } from '../../src/ui/primitives/Button';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { EntityType } from '@aegis/recognizers';
 import type { AblationArm } from '../../src/shared/ablation';
@@ -156,9 +157,14 @@ function App() {
   const [confirmRequest, setConfirmRequest] = useState<{ risk: 'low' | 'medium' | 'high'; description: string; resolve: (v: boolean) => void } | null>(null);
   const [guardBlock, setGuardBlock] = useState<{ rule: string; entity?: string } | null>(null);
   const [perceptionBackend, setPerceptionBackend] = useState<'webgpu' | 'wasm' | null>(null);
-  const [modelsLoadedMB, setModelsLoadedMB] = useState(0);
+  // `null` = no model has loaded yet; the footer shows "—" rather than a made-up 0.0 MB (UX-6).
+  const [modelsLoadedMB, setModelsLoadedMB] = useState<number | null>(null);
+  const [memory, setMemory] = useState<MemoryReading | null>(null);
   const [settings, setSettings] = useState<SettingsValue>(() => defaultSettings(GATEWAY_URL, GATEWAY_TOKEN));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Bumped on every Settings save so the header re-checks the server immediately even when the URL
+  // and token are unchanged (phase_ui_panel.md §5.5).
+  const [settingsSavedAt, setSettingsSavedAt] = useState(0);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   // T-6.8, 2026-09-26: real, previously-undiscovered bug found while measuring NER profile L's
@@ -183,6 +189,20 @@ function App() {
   useEffect(() => {
     loadSettings(browser.storage.local, defaultSettings(GATEWAY_URL, GATEWAY_TOKEN)).then(setSettings);
   }, []);
+
+  // U2: header status comes from the gateway's own /readyz, not a hardcoded string. Polling is
+  // paused while a task is live — each step's round trip already proves the server is there.
+  const checkHealth = useCallback(
+    () => createGatewayClient(settings.serverUrl, import.meta.env.BROWSER === 'firefox' ? 'firefox' : 'chrome', fetch, settings.accessToken).health(),
+    [settings.serverUrl, settings.accessToken, settingsSavedAt],
+  );
+  const taskLive = panelState === 'loading' || panelState === 'running' || panelState === 'awaiting-confirmation' || panelState === 'blocked';
+  const health = useHealth(checkHealth, taskLive);
+
+  // Re-read memory on open and after each step; it is a snapshot, not a stream.
+  useEffect(() => {
+    readMemory().then(setMemory);
+  }, [steps.length]);
 
   function handleSessionEvent(event: SessionEvent, activeSession: Session): void {
     if (event.type === 'step') {
@@ -270,7 +290,7 @@ function App() {
       // regardless, and a session with no usable face model still returns `timedOut` regions,
       // which the compositor leaves grey, never silently cleared).
       setPerceptionBackend('wasm');
-      setModelsLoadedMB(0);
+      setModelsLoadedMB(null);
     }
 
     // design.md §18.3, T-6.9: the debug-only ablation switch. `import.meta.env.DEV` is Vite's own
@@ -353,6 +373,7 @@ function App() {
         onSave={(next) => {
           setSettings(next);
           saveSettings(browser.storage.local, next);
+          setSettingsSavedAt(Date.now());
           setSettingsOpen(false);
         }}
         onClose={() => setSettingsOpen(false)}
@@ -362,14 +383,9 @@ function App() {
 
   return (
     <div class="a-panel">
+      <Header health={health} backend={perceptionBackend} onOpenSettings={() => setSettingsOpen(true)} />
       <div class="a-panel__body">
-        <div class="a-header-row">
-          <h2 class="a-title">AEGIS</h2>
-          <Button variant="ghost" onClick={() => setSettingsOpen(true)}>
-            Settings
-          </Button>
-        </div>
-        <p class="a-subtitle">{panelStateLabel(panelState)}</p>
+        <p class="a-text-muted a-text-xs">{panelStateLabel(panelState)}</p>
 
         {panelState === 'no-permission' && (
           <p class="a-text-danger">This site needs host permission before AEGIS can run a task here. Try Run again to be prompted.</p>
@@ -392,8 +408,6 @@ function App() {
           />
         )}
 
-        <MetricsBar backend="not connected" steps={steps} />
-        <ResourceBar backend={perceptionBackend} modelsLoadedMB={modelsLoadedMB} />
         {settings.debugOverlay && <StepTimeline steps={steps} />}
         {lastPayload && (
           <>
@@ -404,6 +418,7 @@ function App() {
         )}
         {report && <ReportView title={report.title} content={report.content} />}
       </div>
+      <Footer backend={perceptionBackend} modelsLoadedMB={modelsLoadedMB} memory={memory} steps={steps} />
     </div>
   );
 }

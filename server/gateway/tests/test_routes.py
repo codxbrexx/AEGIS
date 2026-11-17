@@ -3,7 +3,10 @@ neither vLLM nor a replay store is available."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from aegis_gateway.main import create_app
+from aegis_gateway.replay.store import ReplayStore
 from fastapi.testclient import TestClient
 
 from .conftest import make_settings, sanitized_context_body, session_create_body
@@ -24,6 +27,17 @@ def test_readyz_is_503_in_replay_mode_with_no_replay_store_loaded() -> None:
     client = TestClient(app)
     res = client.get("/readyz")
     assert res.status_code == 503
+    assert res.json()["mode"] == "replay"
+
+
+def test_readyz_reports_replay_mode_when_ready(tmp_path: Path) -> None:
+    # phase_ui_panel.md U.5: the panel header says "Replay mode" from this field, so a recorded
+    # run can never be mistaken for a live one. 200 + `status` are unchanged.
+    ReplayStore(str(tmp_path)).record(sanitized_context_body(), {"step_id": "s-1", "actions": []})
+    client = TestClient(create_app(make_settings(mode="replay", record_dir=str(tmp_path))))
+    res = client.get("/readyz")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "mode": "replay"}
 
 
 def test_readyz_is_503_in_live_mode_when_the_model_server_is_unreachable() -> None:
@@ -31,6 +45,7 @@ def test_readyz_is_503_in_live_mode_when_the_model_server_is_unreachable() -> No
     client = TestClient(app)
     res = client.get("/readyz")
     assert res.status_code == 503
+    assert res.json()["mode"] == "live"
 
 
 def test_session_lifecycle_create_and_delete(client: TestClient, auth_headers: dict) -> None:

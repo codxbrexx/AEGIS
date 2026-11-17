@@ -37,6 +37,11 @@ async def readyz(
         ready = replay_store.is_loaded()
     else:
         ready = await _model_reachable(settings)
+    # `mode` is additive (phase_ui_panel.md §5.5): the status code and `status` field are
+    # unchanged, so existing probes keep working. The panel header uses it to say "Replay mode"
+    # out loud, so a recorded run is never mistaken for a live one (NFR-15). The raw value is
+    # returned (live | record | replay); the client decides how to label `record`.
     return JSONResponse(
-        status_code=200 if ready else 503, content={"status": "ok" if ready else "not ready"}
+        status_code=200 if ready else 503,
+        content={"status": "ok" if ready else "not ready", "mode": settings.mode},
     )

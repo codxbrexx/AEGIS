@@ -185,30 +185,61 @@ textarea {
   font-family: var(--font-ui);
   font-size: var(--fs-md);
   max-width: 480px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
 
 .a-panel__body {
   padding: var(--sp-3);
+  flex: 1;
 }
 
-.a-header-row {
+/* UI_DESIGN §7.1 — Header: 48 px, sticky. Brand left, status/backend/settings right. `min-width: 0`
+ * on the status wrapper lets "Server unreachable" ellipsise at 320 px instead of pushing the gear
+ * off-screen. */
+.a-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: 48px;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.a-header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-right: auto;
+}
+.a-header__status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The backend pill and gear never shrink or wrap — at 360 px with "Server unreachable" it was the
+ * pill that gave way first ("Not / loaded" on two lines). The status text ellipsises instead. */
+.a-header .a-tooltip,
+.a-header .a-icon-btn {
+  flex: none;
+}
+.a-pill {
+  white-space: nowrap;
 }
 
 .a-title {
   margin: 0 0 var(--sp-1);
   font-size: var(--fs-xl);
   line-height: var(--lh-xl);
-}
-
-.a-subtitle {
-  color: var(--text-muted);
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-sm);
 }
 
 .a-text-muted {
@@ -397,6 +428,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
 }
 .a-status__dot {
   width: 8px;
@@ -420,6 +452,9 @@ textarea {
 .a-status__label {
   font-size: var(--fs-sm);
   color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -705,14 +740,25 @@ textarea {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Resource / metrics bars (merged into one Footer in U2 — both classes kept identical until then)
+ * Footer (UI_DESIGN §7.12) — one line, 32 px, sticky. Replaces the old MetricsBar + ResourceBar.
  * --------------------------------------------------------------------------------------------- */
 
-.a-metrics {
+.a-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  height: 32px;
   display: flex;
-  gap: var(--sp-3);
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--sp-3);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
   font-size: var(--fs-sm);
   color: var(--text-muted);
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.a-footer__sep {
+  opacity: 0.6;
 }

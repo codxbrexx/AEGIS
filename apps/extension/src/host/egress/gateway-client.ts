@@ -10,7 +10,18 @@ import type { SessionCreate, SessionCreated } from '@aegis/protocol';
 import { createEgressClient } from './client';
 import type { GuardedPayload } from './brand';
 
+/** What the panel header shows (UI_DESIGN §7.1). `unreachable` covers every way the server can't
+ * take a step right now: network error, timeout, or a 503 "not ready" (the model server is down or
+ * no replay store is loaded — a step would fail, so the header must not say "ok"). */
+export type GatewayHealth = 'ok' | 'replay' | 'unreachable';
+
+/** phase_ui_panel.md §5.5 — 2 s, so a dead server shows as such quickly instead of leaving the
+ * header on "Checking…". */
+export const HEALTH_TIMEOUT_MS = 2000;
+
 export interface GatewayClient {
+  /** `GET /readyz`. Never throws: every failure is `'unreachable'`. Carries no page data. */
+  health(): Promise<GatewayHealth>;
   openSession(): Promise<SessionCreated>;
   sendStep(sessionId: string, payload: GuardedPayload, signal: AbortSignal): Promise<unknown>;
   closeSession(sessionId: string): Promise<void>;
@@ -38,6 +49,22 @@ export function createGatewayClient(baseUrl: string, browserName: 'chrome' | 'fi
   const egress = createEgressClient(fetchImpl);
 
   return {
+    async health() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+      try {
+        const response = await fetchImpl(`${baseUrl}/readyz`, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal });
+        if (!response.ok) return 'unreachable';
+        const body = (await response.json().catch(() => null)) as { mode?: unknown } | null;
+        // `record` serves a real model (it only also writes recordings), so it is a live run.
+        return body?.mode === 'replay' ? 'replay' : 'ok';
+      } catch {
+        return 'unreachable';
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     async openSession() {
       const response = await fetchImpl(`${baseUrl}/v1/sessions`, {
         method: 'POST',

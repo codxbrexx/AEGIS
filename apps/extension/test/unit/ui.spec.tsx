@@ -4,13 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { panelStateLabel, type PanelState } from '../../src/ui/PanelStates';
 import { TaskInput } from '../../src/ui/TaskInput';
 import { StepTimeline } from '../../src/ui/StepTimeline';
-import { MetricsBar } from '../../src/ui/MetricsBar';
 import { ReportView } from '../../src/ui/ReportView';
 import { ConfirmAction } from '../../src/ui/ConfirmAction';
 import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
 import { RedactionSummary } from '../../src/ui/RedactionSummary';
 import { PayloadViewer } from '../../src/ui/PayloadViewer';
-import { ResourceBar } from '../../src/ui/ResourceBar';
 import type { StepRecord } from '../../src/host/session';
 import type { SanitizedContext } from '@aegis/protocol';
 
@@ -148,20 +146,6 @@ describe('StepTimeline (T-2.27 AC — per-stage timings sum to the step total)',
   });
 });
 
-describe('MetricsBar (T-2.28 AC — updates live)', () => {
-  it('shows "—" for last step latency with no steps yet', () => {
-    const el = mount(<MetricsBar backend="not connected" steps={[]} />);
-    expect(el.textContent).toContain('backend: not connected');
-    expect(el.textContent).toContain('last step: —');
-  });
-
-  it('reflects the latest step once one lands', () => {
-    const el = mount(<MetricsBar backend="live" steps={[step()]} />);
-    expect(el.textContent).toContain('backend: live');
-    expect(el.textContent).toContain('last step: 659 ms');
-  });
-});
-
 describe('ReportView (T-2.29 AC — FR-5)', () => {
   it('renders a report action\'s content and optional title', () => {
     const el = mount(<ReportView title="Summary" content="Logged in as Ramesh Kumar" />);
@@ -224,18 +208,5 @@ describe('PayloadViewer (T-3.32, FR-34, AC-9)', () => {
     button.dispatchEvent(new Event('click', { bubbles: true }));
     await Promise.resolve();
     expect(el.querySelector('img')).toBeNull();
-  });
-});
-
-describe('ResourceBar (T-4.22/T-4.23)', () => {
-  it('shows the ML backend and total model MB', () => {
-    const el = mount(<ResourceBar backend="webgpu" modelsLoadedMB={21.4} />);
-    expect(el.textContent).toContain('webgpu');
-    expect(el.textContent).toContain('21.4');
-  });
-
-  it('shows "not loaded" before the worker has reported a backend', () => {
-    const el = mount(<ResourceBar backend={null} modelsLoadedMB={0} />);
-    expect(el.textContent).toContain('not loaded');
   });
 });

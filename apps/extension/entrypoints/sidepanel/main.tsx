@@ -1,26 +1,17 @@
 import './style.css';
 import { render } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { ContentPortClient, connectToTab } from '../../src/host/port';
 import { ensureHostPermission } from '../../src/host/platform/capabilities';
 import { createGatewayClient } from '../../src/host/egress/gateway-client';
-import { Session, type SessionEvent, type StepRecord } from '../../src/host/session';
+import { Session, type SessionEvent } from '../../src/host/session';
 import { PerceptionClient } from '../../src/host/perception-client/client';
-import { panelStateLabel, type PanelState } from '../../src/ui/PanelStates';
-import { TaskInput } from '../../src/ui/TaskInput';
-import { StepTimeline } from '../../src/ui/StepTimeline';
-import { Header } from '../../src/ui/Header';
-import { Footer } from '../../src/ui/Footer';
+import { App as PanelApp } from '../../src/ui/App';
+import { initialModel, isTaskLive, panelReducer } from '../../src/ui/store';
+import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
 import { useHealth } from '../../src/ui/useHealth';
 import { readMemory, type MemoryReading } from '../../src/ui/memory';
-import { ReportView } from '../../src/ui/ReportView';
-import { ConfirmAction } from '../../src/ui/ConfirmAction';
-import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
-import { PayloadViewer } from '../../src/ui/PayloadViewer';
-import { RedactionSummary } from '../../src/ui/RedactionSummary';
-import { UnredactPanel } from '../../src/ui/UnredactPanel';
 import { Settings } from '../../src/ui/Settings';
-import type { SanitizedContext } from '@aegis/protocol';
 import type { EntityType } from '@aegis/recognizers';
 import type { AblationArm } from '../../src/shared/ablation';
 import { defaultPolicy } from '@aegis/policy';
@@ -148,14 +139,13 @@ declare global {
 }
 
 function App() {
-  const [panelState, setPanelState] = useState<PanelState>('idle');
-  const [steps, setSteps] = useState<StepRecord[]>([]);
-  const [report, setReport] = useState<{ title?: string; content: string } | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // phase_ui_panel.md §4.2: everything the panel *shows* is one reducer (src/ui/store.ts); this
+  // component keeps only what it *does* — the Session, the worker, capture, and the confirmation
+  // promise's `resolve` (a function, which has no business in serialisable view state).
+  const [model, dispatch] = useReducer(panelReducer, undefined, () => initialModel(loadStoredTab()));
+  const panelState = model.panelState;
   const [session, setSession] = useState<Session | null>(null);
-  const [lastPayload, setLastPayload] = useState<SanitizedContext | null>(null);
-  const [confirmRequest, setConfirmRequest] = useState<{ risk: 'low' | 'medium' | 'high'; description: string; resolve: (v: boolean) => void } | null>(null);
-  const [guardBlock, setGuardBlock] = useState<{ rule: string; entity?: string } | null>(null);
+  const confirmResolveRef = useRef<((allowed: boolean) => void) | null>(null);
   const [perceptionBackend, setPerceptionBackend] = useState<'webgpu' | 'wasm' | null>(null);
   // `null` = no model has loaded yet; the footer shows "—" rather than a made-up 0.0 MB (UX-6).
   const [modelsLoadedMB, setModelsLoadedMB] = useState<number | null>(null);
@@ -190,66 +180,52 @@ function App() {
     loadSettings(browser.storage.local, defaultSettings(GATEWAY_URL, GATEWAY_TOKEN)).then(setSettings);
   }, []);
 
+  useEffect(() => {
+    storeTab(model.activeTab);
+  }, [model.activeTab]);
+
   // U2: header status comes from the gateway's own /readyz, not a hardcoded string. Polling is
   // paused while a task is live — each step's round trip already proves the server is there.
   const checkHealth = useCallback(
     () => createGatewayClient(settings.serverUrl, import.meta.env.BROWSER === 'firefox' ? 'firefox' : 'chrome', fetch, settings.accessToken).health(),
     [settings.serverUrl, settings.accessToken, settingsSavedAt],
   );
-  const taskLive = panelState === 'loading' || panelState === 'running' || panelState === 'awaiting-confirmation' || panelState === 'blocked';
-  const health = useHealth(checkHealth, taskLive);
+  const health = useHealth(checkHealth, isTaskLive(panelState));
 
   // Re-read memory on open and after each step; it is a snapshot, not a stream.
   useEffect(() => {
     readMemory().then(setMemory);
-  }, [steps.length]);
+  }, [model.steps.length]);
+
+  /** Settles the pending confirmation as denied. Called whenever the task ends: the reducer closes
+   * the card then, which also removes the card's own 60 s timeout, so without this the Session
+   * would await a promise that nothing can ever resolve — and `handleStart` would never reach its
+   * worker/session cleanup. */
+  function denyPendingConfirmation(): void {
+    confirmResolveRef.current?.(false);
+    confirmResolveRef.current = null;
+  }
 
   function handleSessionEvent(event: SessionEvent, activeSession: Session): void {
-    if (event.type === 'step') {
-      setSteps((prev) => [...prev, event.step]);
-      const latest = activeSession.getLedger().latest();
-      if (latest) setLastPayload(latest.payload);
-    } else if (event.type === 'sanitized_preview') {
-      // Fires before the network call (session.ts, T-7.4/DR-2) so the sanitized preview survives
-      // a SERVER_ERROR — the 'step' handler above still overwrites this once a step fully
-      // completes, same payload shape either way.
-      setLastPayload(event.payload);
-    } else if (event.type === 'report') {
-      setReport({ title: event.title, content: event.content });
-    } else if (event.type === 'done') {
-      setPanelState('done');
-      if (event.summary) setReport({ content: event.summary });
-    } else if (event.type === 'guard_blocked') {
-      setPanelState('blocked');
-      setGuardBlock({ rule: event.rule, entity: event.entity });
-    } else if (event.type === 'confirmation_required') {
-      setPanelState('awaiting-confirmation');
-      // The Promise this creates is handed to Session via `confirm` below — see handleStart.
-    } else if (event.type === 'stopped') {
-      setPanelState(event.reason === 'CANCELLED' ? 'idle' : 'error');
-      if (event.reason !== 'CANCELLED') setErrorMessage(event.reason);
-    }
+    if (event.type === 'stopped' || event.type === 'done') denyPendingConfirmation();
+    // The `step` event does not carry its payload; the ledger does (design.md §8).
+    const ledgerPayload = event.type === 'step' ? (activeSession.getLedger().latest()?.payload ?? null) : undefined;
+    dispatch({ type: 'session', event, ledgerPayload });
   }
 
   async function handleStart(task: string, canaries?: readonly string[]): Promise<void> {
-    setErrorMessage(null);
-    setReport(null);
-    setSteps([]);
-    setLastPayload(null);
-    setGuardBlock(null);
-    setPanelState('loading');
+    dispatch({ type: 'task_started' });
 
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !tab.url) {
-      setPanelState('error');
-      setErrorMessage('NO_ACTIVE_TAB');
+      dispatch({ type: 'failed', code: 'NO_ACTIVE_TAB' });
       return;
     }
 
     const origin = new URL(tab.url).origin;
     const permissionState = await ensureHostPermission(browser.permissions, origin);
     if (permissionState === 'denied') {
-      setPanelState('no-permission');
+      dispatch({ type: 'state_set', state: 'no-permission' });
       return;
     }
 
@@ -258,8 +234,7 @@ function App() {
     try {
       created = await gateway.openSession();
     } catch {
-      setPanelState('error');
-      setErrorMessage('GATEWAY_UNREACHABLE');
+      dispatch({ type: 'failed', code: 'GATEWAY_UNREACHABLE' });
       return;
     }
 
@@ -314,7 +289,7 @@ function App() {
     const contentPort = new ContentPortClient(port, {
       onGraph: (m) => newSession.onGraph(m),
       onActionResult: (m) => newSession.onActionResult(m.actionId, m.ok, m.reason),
-      onDisconnect: () => setPanelState('error'),
+      onDisconnect: () => dispatch({ type: 'failed', code: null }),
     });
 
     newSession = new Session({
@@ -324,9 +299,11 @@ function App() {
       pageCategory: 'unknown',
       pageTitle: tab.title ?? '',
       onEvent: (event) => handleSessionEvent(event, newSession),
-      confirm: (risk, description) =>
+      // The card itself comes from the `confirmation_required` event that fires immediately
+      // before this is called; only the resolver lives here.
+      confirm: () =>
         new Promise<boolean>((resolve) => {
-          setConfirmRequest({ risk, description, resolve });
+          confirmResolveRef.current = resolve;
         }),
       perception: { client: perceptionClient, capture: captureVisibleTabAsBitmap },
       canaries,
@@ -335,7 +312,7 @@ function App() {
     });
 
     setSession(newSession);
-    setPanelState('running');
+    dispatch({ type: 'state_set', state: 'running' });
     await newSession.start(task);
     await gateway.closeSession(created.session_id);
     perceptionClient.terminate(); // per-task lifetime — see the construction site's comment
@@ -346,11 +323,13 @@ function App() {
     session?.cancel();
   }
 
-  function handleConfirmDecision(allowed: boolean): void {
-    confirmRequest?.resolve(allowed);
-    setConfirmRequest(null);
-    setPanelState('running');
-  }
+  // Stable identity on purpose: ConfirmAction's 60 s countdown effect depends on `onDecide`, so a
+  // handler recreated every render restarted the countdown on every step event.
+  const handleConfirmDecision = useCallback((allowed: boolean): void => {
+    confirmResolveRef.current?.(allowed);
+    confirmResolveRef.current = null;
+    dispatch({ type: 'confirm_decided' });
+  }, []);
 
   // Installed once — `handleStart` closes over only stable setters and module-level constants,
   // never over a render's `session`/`panelState` snapshot, so a single assignment stays correct
@@ -382,44 +361,25 @@ function App() {
   }
 
   return (
-    <div class="a-panel">
-      <Header health={health} backend={perceptionBackend} onOpenSettings={() => setSettingsOpen(true)} />
-      <div class="a-panel__body">
-        <p class="a-text-muted a-text-xs">{panelStateLabel(panelState)}</p>
-
-        {panelState === 'no-permission' && (
-          <p class="a-text-danger">This site needs host permission before AEGIS can run a task here. Try Run again to be prompted.</p>
-        )}
-        {panelState === 'error' && errorMessage && <p class="a-text-danger">Error: {errorMessage}</p>}
-
-        <TaskInput running={panelState === 'running' || panelState === 'loading'} onStart={handleStart} onStop={handleStop} />
-
-        {confirmRequest && <ConfirmAction risk={confirmRequest.risk} description={confirmRequest.description} onDecide={handleConfirmDecision} />}
-        {guardBlock && (
-          <GuardBlockCard
-            rule={guardBlock.rule}
-            entity={guardBlock.entity}
-            count={1}
-            onRetry={() => setGuardBlock(null)}
-            onStop={() => {
-              setGuardBlock(null);
-              session?.cancel();
-            }}
-          />
-        )}
-
-        {settings.debugOverlay && <StepTimeline steps={steps} />}
-        {lastPayload && (
-          <>
-            <RedactionSummary redactions={lastPayload.redactions} coverage={lastPayload.coverage} />
-            <UnredactPanel redactions={lastPayload.redactions} onUnredact={(ref, reason) => session?.unredact(ref, reason)} />
-            {settings.showRawPayload && <PayloadViewer payload={lastPayload} />}
-          </>
-        )}
-        {report && <ReportView title={report.title} content={report.content} />}
-      </div>
-      <Footer backend={perceptionBackend} modelsLoadedMB={modelsLoadedMB} memory={memory} steps={steps} />
-    </div>
+    <PanelApp
+      model={model}
+      health={health}
+      backend={perceptionBackend}
+      modelsLoadedMB={modelsLoadedMB}
+      memory={memory}
+      showRawPayload={settings.showRawPayload}
+      onStart={handleStart}
+      onStop={handleStop}
+      onOpenSettings={() => setSettingsOpen(true)}
+      onSelectTab={(tab) => dispatch({ type: 'tab_selected', tab })}
+      onConfirmDecision={handleConfirmDecision}
+      onGuardRetry={() => dispatch({ type: 'guard_dismissed' })}
+      onGuardStop={() => {
+        dispatch({ type: 'guard_dismissed' });
+        session?.cancel();
+      }}
+      onUnredact={(ref, reason) => session?.unredact(ref, reason)}
+    />
   );
 }
 

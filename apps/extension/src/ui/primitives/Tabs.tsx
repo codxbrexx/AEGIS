@@ -6,6 +6,8 @@
 export interface TabItem {
   id: string;
   label: string;
+  /** UI_DESIGN §7.5 — a dot for "new content arrived while another tab was open". */
+  badge?: boolean;
 }
 
 export interface TabsProps {
@@ -48,6 +50,7 @@ export function Tabs({ items, activeId, onChange }: TabsProps) {
           onKeyDown={(event) => onKeyDown(event, i)}
         >
           {item.label}
+          {item.badge && <span class="a-tabs__dot" role="img" aria-label="new" />}
         </button>
       ))}
     </div>

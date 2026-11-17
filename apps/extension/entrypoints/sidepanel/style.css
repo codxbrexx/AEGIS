@@ -236,6 +236,26 @@ textarea {
   white-space: nowrap;
 }
 
+/* UI_DESIGN §9.2 — the task bar and any card that needs a decision share one sticky block under
+ * the header, so a confirmation or guard block can never scroll out of sight. `max-height` +
+ * overflow keeps a tall card usable on a short window. */
+.a-sticky-top {
+  position: sticky;
+  top: 48px;
+  z-index: 9;
+  background: var(--bg);
+  padding: var(--sp-3) var(--sp-3) 0;
+  max-height: calc(100vh - 48px - 32px);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+}
+.a-sticky-top > .a-card:last-child {
+  margin-bottom: var(--sp-3);
+}
+.a-sticky-top > .a-taskbar:last-child {
+  margin-bottom: var(--sp-3);
+}
+
 .a-title {
   margin: 0 0 var(--sp-1);
   font-size: var(--fs-xl);
@@ -525,6 +545,27 @@ textarea {
   color: var(--accent);
   border-bottom-color: var(--accent);
 }
+.a-tabs__tab {
+  position: relative;
+}
+.a-tabs__dot {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.a-tabpanel {
+  padding-top: var(--sp-3);
+}
+.a-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
 
 .a-tooltip {
   cursor: help;
@@ -709,12 +750,24 @@ textarea {
 }
 .a-unredact__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 4px 0;
 }
+/* At 360 px a fixed 140 px label + input + button overflowed the panel (the button was crushed to
+ * 32 px and the page scrolled sideways). Let the label shrink and the row wrap instead. */
 .a-unredact__label {
-  flex: 0 0 140px;
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.a-unredact__row .a-input {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+.a-unredact__row .a-btn {
+  flex: none;
 }
 .a-unredact__done {
   color: var(--ok);

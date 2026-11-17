@@ -49,3 +49,31 @@ export function classifyRisk(action: WireAction, signals: RiskSignals, modelHint
 export function requiresConfirmation(level: RiskLevel): boolean {
   return level !== 'low';
 }
+
+/** Why an action needs confirmation, for the card's risk line (UI_DESIGN §7.6). The tags are the
+ * policy's own `riskRules.confirm` vocabulary (packages/policy default.policy.json) where one exists;
+ * `banking_page` and `high_risk_verb` are the two signals the policy list names differently
+ * (its `send`/`delete`/`purchase` are all "a high-risk verb in the target's name"). Mirrors
+ * `classifyRisk`'s rules one for one, so a level above `low` always has at least one reason. */
+export type RiskReason =
+  | 'submit_on_auth_or_payment_form'
+  | 'banking_page'
+  | 'rehydrate_critical'
+  | 'high_risk_verb'
+  | 'navigate_other_origin'
+  | 'download'
+  | 'click_point'
+  | 'model_hint';
+
+export function riskReasons(action: WireAction, signals: RiskSignals, modelHint?: RiskLevel): RiskReason[] {
+  const reasons: RiskReason[] = [];
+  if (signals.formHasSensitiveField) reasons.push('submit_on_auth_or_payment_form');
+  if (signals.onBankingPage) reasons.push('banking_page');
+  if (signals.rehydratingCritical) reasons.push('rehydrate_critical');
+  if (signals.highRiskVerbInName) reasons.push('high_risk_verb');
+  if (signals.predictedCrossOriginNavigation) reasons.push('navigate_other_origin');
+  if (signals.isDownloadLink) reasons.push('download');
+  if (action.op === 'click_point') reasons.push('click_point');
+  if (modelHint && modelHint !== 'low') reasons.push('model_hint');
+  return reasons;
+}

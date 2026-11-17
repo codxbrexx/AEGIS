@@ -78,7 +78,7 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
       );
 
     case 'confirmation':
-      return <ConfirmAction risk={model.confirm!.risk} description={model.confirm!.description} onDecide={actions.onConfirmDecision} />;
+      return <ConfirmAction risk={model.confirm!.risk} request={model.confirm!.request} onDecide={actions.onConfirmDecision} />;
 
     case 'ask-user':
       // Read-only until U10's AskUserCard adds a reply field. Model text is data: rendered as a

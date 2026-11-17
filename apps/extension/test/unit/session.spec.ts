@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { verhoeffGenerate } from '@aegis/recognizers';
 import { describe, expect, it, vi } from 'vitest';
 import { ContentPortClient, type HostPort } from '../../src/host/port';
 import { Session, type SessionEvent } from '../../src/host/session';
@@ -697,5 +698,119 @@ describe('Ledger export (U.21)', () => {
     expect(text).not.toContain('user@example.com'); // …and never the value
     expect(text.toLowerCase()).not.toContain('user@example.com'.toLowerCase());
     vi.restoreAllMocks();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// U7: the confirmation card's data (U.22) and the on-page outline's lifecycle (U.24).
+// ---------------------------------------------------------------------------------------------
+describe('Session — confirmation request and outline (U7)', () => {
+  const AADHAAR = (() => {
+    const body = '23456789012';
+    return body + verhoeffGenerate(body);
+  })();
+  const SPACED = `${AADHAAR.slice(0, 4)} ${AADHAAR.slice(4, 8)} ${AADHAAR.slice(8)}`;
+  // The label itself carries personal data: the card must show the sanitized name, never this.
+  const AADHAAR_NODE: WireScreenNode = {
+    ...EMAIL_NODE,
+    id: 'n-3',
+    name: 'Aadhaar number for user@example.com',
+    state: { ...EMAIL_NODE.state, valueLen: 14 },
+    field: { inputType: 'text', maskedCss: false, valueRead: true, value: SPACED },
+  };
+  const VAULT_VALUES = [AADHAAR, SPACED, 'user@example.com'];
+
+  function aadhaarResponder(sent: unknown, emit: (m: unknown) => void): void {
+    const msg = sent as { type: string; actionId?: string };
+    if (msg.type === 'extract') emit({ type: 'graph', frame: 'f-0', nodes: [AADHAAR_NODE], removed: [], textRuns: [], privacyEpoch: 0, reason: 'initial', hostileDynamic: false });
+    if (msg.type === 'dispatch-action') {
+      emit({ type: 'action-result', actionId: msg.actionId, ok: true });
+      emit({ type: 'settled', actionId: msg.actionId });
+    }
+  }
+
+  /** Runs a task whose first plan types the Aadhaar ref back into its field (CRITICAL → confirm). */
+  async function runRehydration(decide: (session: Session) => Promise<boolean>) {
+    // eslint-disable-next-line prefer-const
+    let session!: Session;
+    let call = 0;
+    const sendToGateway = vi.fn().mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        const node = session.getLedger().latest()!.payload.nodes.find((n) => n.id === 'n-3')!;
+        return { step_id: 's-1', actions: [{ op: 'type', node: 'n-3', ref: (node.value as { ref: string }).ref }] };
+      }
+      return { step_id: 's-2', actions: [{ op: 'done' }] };
+    });
+    const built = buildSession(sendToGateway, aadhaarResponder, { confirm: () => decide(session) });
+    session = built.session;
+    await session.start('fill in the aadhaar');
+    const sent = built.port.sent as Array<{ type: string; verb?: string; nodeId?: string; action?: { op: string } }>;
+    return { ...built, session, sent };
+  }
+
+  const kinds = (sent: Array<{ type: string }>) => sent.map((m) => m.type).filter((t) => t.startsWith('overlay') || t === 'dispatch-action');
+
+  it('the card gets a masked preview (last 4 only), the ref, and the SANITIZED target name', async () => {
+    const { events } = await runRehydration(() => Promise.resolve(true));
+    const confirm = events.find((e): e is Extract<SessionEvent, { type: 'confirmation_required' }> => e.type === 'confirmation_required')!;
+    expect(confirm.risk).toBe('high');
+    expect(confirm.request.op).toBe('type');
+    expect(confirm.request.reasons).toEqual(['rehydrate_critical']);
+    expect(confirm.request.values).toHaveLength(1);
+    expect(confirm.request.values[0]).toMatchObject({ entity: 'AADHAAR', sensitivity: 'CRITICAL', masked: '••••••••' + AADHAAR.slice(-4) });
+    expect(confirm.request.values[0]!.ref).toMatch(/^⟪AADHAAR#\d+⟫$/);
+    expect(confirm.request.targetName).toMatch(/⟪EMAIL#\d+⟫/);
+    expect(confirm.request.outlined).toBe(true);
+  });
+
+  it('PRIVACY (U.22): no vault value appears in ANY event of the task, in any form', async () => {
+    const { events } = await runRehydration(() => Promise.resolve(true));
+    expect(events.some((e) => e.type === 'confirmation_required')).toBe(true);
+    const serialised = JSON.stringify(events);
+    for (const value of VAULT_VALUES) expect(serialised, value).not.toContain(value);
+    // Not even as a run of its digits with other separators.
+    expect(serialised.replace(/[^0-9]/g, '')).not.toContain(AADHAAR);
+  });
+
+  it('PRIVACY: the outline message carries only a verb and a node id', async () => {
+    const { sent } = await runRehydration(() => Promise.resolve(true));
+    const outline = sent.find((m) => m.type === 'overlay-target');
+    expect(outline).toEqual({ type: 'overlay-target', verb: 'type', nodeId: 'n-3' });
+  });
+
+  it('Allow: outline shown, then cleared BEFORE the action is dispatched', async () => {
+    const { sent, session } = await runRehydration(() => Promise.resolve(true));
+    expect(kinds(sent)).toEqual(['overlay-target', 'overlay-clear', 'dispatch-action']);
+    expect(session.getState()).toBe('DONE');
+  });
+
+  it('Deny (and the card’s timeout, which is a deny): outline cleared, nothing dispatched', async () => {
+    const { sent, events } = await runRehydration(() => Promise.resolve(false));
+    expect(kinds(sent)).toEqual(['overlay-target', 'overlay-clear']);
+    expect(events.filter((e) => e.type === 'stopped')).toEqual([{ type: 'stopped', reason: 'CONFIRM_DECLINED' }]);
+  });
+
+  it('Stop while the card is open: outline cleared, nothing dispatched, one CANCELLED', async () => {
+    const { sent, events } = await runRehydration((session) => {
+      session.cancel();
+      return Promise.resolve(false);
+    });
+    expect(kinds(sent)).not.toContain('dispatch-action');
+    expect(kinds(sent).indexOf('overlay-clear')).toBeGreaterThan(kinds(sent).indexOf('overlay-target'));
+    expect(events.filter((e) => e.type === 'stopped')).toEqual([{ type: 'stopped', reason: 'CANCELLED' }]);
+  });
+
+  it('a click_point outlines the POINT and says why it needs confirming', async () => {
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'click_point', x: 40, y: 12, label: 'Sign in' }] })
+      .mockResolvedValue({ step_id: 's-2', actions: [{ op: 'done' }] });
+    const { session, events, port } = buildSession(sendToGateway, graphResponder, { confirm: () => Promise.resolve(true) });
+    await session.start('click it');
+    const confirm = events.find((e): e is Extract<SessionEvent, { type: 'confirmation_required' }> => e.type === 'confirmation_required')!;
+    expect(confirm.risk).toBe('medium');
+    expect(confirm.request).toEqual({ op: 'click_point', reasons: ['click_point'], values: [], outlined: true });
+    expect(port.sent).toContainEqual({ type: 'overlay-target', verb: 'click', point: { x: 40, y: 12 } });
   });
 });

@@ -108,7 +108,18 @@ export interface DispatchActionMessage {
   action: WireAction;
 }
 
-export type HostToContentMessage = { type: 'extract' } | DispatchActionMessage | { type: 'ping' };
+/** phase_ui_panel.md §5.6 (U7) — outline the target of an action awaiting confirmation. A closed
+ * vocabulary on purpose: the content script builds the label from `verb` itself, so no free text
+ * crosses the port. Exactly one of `nodeId` (an element target) or `point` (`click_point`). */
+export type OverlayVerb = 'click' | 'type' | 'select' | 'scroll';
+export interface OverlayTargetMessage {
+  type: 'overlay-target';
+  verb: OverlayVerb;
+  nodeId?: string;
+  point?: { x: number; y: number };
+}
+
+export type HostToContentMessage = { type: 'extract' } | DispatchActionMessage | { type: 'ping' } | OverlayTargetMessage | { type: 'overlay-clear' };
 
 export interface GraphMessage {
   type: 'graph';
@@ -169,7 +180,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping']);
+const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping', 'overlay-target', 'overlay-clear']);
+const OVERLAY_VERBS = new Set<string>(['click', 'type', 'select', 'scroll']);
+
+/** Exactly one target: a node id, or a finite point. */
+function isOverlayTarget(value: Record<string, unknown>): boolean {
+  if (typeof value.verb !== 'string' || !OVERLAY_VERBS.has(value.verb)) return false;
+  const hasNode = typeof value.nodeId === 'string' && value.nodeId.length > 0;
+  const point = value.point;
+  const hasPoint = isRecord(point) && Number.isFinite(point.x) && Number.isFinite(point.y);
+  if (!hasNode && value.nodeId !== undefined) return false;
+  if (!hasPoint && point !== undefined) return false;
+  return hasNode !== hasPoint;
+}
 const CONTENT_TO_HOST_TYPES = new Set(['ready', 'graph', 'action-result', 'settled', 'navigated', 'pong']);
 
 /**
@@ -182,6 +205,7 @@ export function isHostToContentMessage(value: unknown): value is HostToContentMe
   if (value.type === 'dispatch-action') {
     return typeof value.actionId === 'string' && isRecord(value.action) && typeof (value.action as { op?: unknown }).op === 'string';
   }
+  if (value.type === 'overlay-target') return isOverlayTarget(value);
   return true;
 }
 

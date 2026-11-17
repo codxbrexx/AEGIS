@@ -4,7 +4,7 @@
 // host→content rather than the reverse, and why that's what keeps the content script idle-cost).
 
 import { log } from '../shared/logger';
-import type { ActionResultMessage, ContentToHostMessage, GraphMessage, HostToContentMessage, SettledMessage, WireAction } from '../shared/messages';
+import type { ActionResultMessage, ContentToHostMessage, GraphMessage, HostToContentMessage, OverlayTargetMessage, SettledMessage, WireAction } from '../shared/messages';
 import { PORT_NAME, isContentToHostMessage } from '../shared/messages';
 
 export interface HostPort {
@@ -78,5 +78,14 @@ export class ContentPortClient {
 
   dispatchAction(actionId: string, action: WireAction): void {
     this.port.postMessage({ type: 'dispatch-action', actionId, action });
+  }
+
+  /** U7: outline the target of an action awaiting confirmation (UI_DESIGN §8.1). */
+  showTargetOutline(target: Omit<OverlayTargetMessage, 'type'>): void {
+    this.port.postMessage({ type: 'overlay-target', ...target });
+  }
+
+  clearOverlay(): void {
+    this.port.postMessage({ type: 'overlay-clear' });
   }
 }

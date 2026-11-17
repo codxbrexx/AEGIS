@@ -7,7 +7,7 @@ import { App, type AppProps } from '../../src/ui/App';
 import { StepCard } from '../../src/ui/StepCard';
 import { initialModel, panelReducer, type LiveStep, type PanelAction, type PanelModel } from '../../src/ui/store';
 import type { SessionEvent } from '../../src/host/session';
-import { noopStatusActions } from './status-actions';
+import { confirmRequest, noopStatusActions } from './status-actions';
 
 const mounted: HTMLDivElement[] = [];
 afterEach(() => {
@@ -207,7 +207,7 @@ describe('StepCard inside the App (U4 wiring)', () => {
       initialModel(),
       { type: 'state_set', state: 'running' },
       session({ type: 'stage', stage: 'act', stepIndex: 1, maxSteps: 30, at: Date.now() }),
-      session({ type: 'confirmation_required', risk: 'high', description: 'Click Sign in?' }),
+      session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }),
     );
     const el = mount(<App {...props(model)} />);
     expect(el.querySelector('.a-sticky-top [role="alertdialog"]')).not.toBeNull();

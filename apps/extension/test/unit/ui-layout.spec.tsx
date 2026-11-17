@@ -9,7 +9,7 @@ import { StatusZone } from '../../src/ui/StatusZone';
 import { initialModel, panelReducer, type PanelAction, type PanelModel } from '../../src/ui/store';
 import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
 import type { SessionEvent } from '../../src/host/session';
-import { noopStatusActions } from './status-actions';
+import { confirmRequest, noopStatusActions } from './status-actions';
 
 // Every mounted container is removed after each test: several tests mount more than once, and
 // duplicate ids (tab-report, …) left in the document make jsdom resolve `#id …` selectors against
@@ -67,7 +67,7 @@ describe('layout structure', () => {
 });
 
 describe('StatusZone — one card, pinned or flowing (U.10)', () => {
-  const confirming = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'Type your AADHAAR (•••••••#12) into "Aadhaar"?' }));
+  const confirming = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
   const handlers = { actions: noopStatusActions() };
 
   it('a confirmation renders in the pinned slot and NOT in the flow slot', () => {
@@ -88,9 +88,9 @@ describe('StatusZone — one card, pinned or flowing (U.10)', () => {
 
   it('a confirmation arriving over an existing error: only the confirmation shows anywhere', () => {
     const errored = run(initialModel(), { type: 'failed', code: 'GATEWAY_UNREACHABLE' });
-    const model = run(errored, session({ type: 'confirmation_required', risk: 'high', description: 'Click Sign in?' }));
+    const model = run(errored, session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     const el = mount(<App {...props(model)} />);
-    expect(el.textContent).toContain('Confirmation needed');
+    expect(el.textContent).toContain('Confirm before AEGIS continues');
     expect(el.textContent).not.toContain('GATEWAY_UNREACHABLE');
     expect(el.querySelectorAll('[role="alertdialog"], [role="alert"]')).toHaveLength(1);
   });
@@ -126,7 +126,7 @@ describe('StatusZone — one card, pinned or flowing (U.10)', () => {
 
 describe('task bar', () => {
   it('offers Stop (not Run) while a confirmation is open — Stop is always reachable', () => {
-    const confirming = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const confirming = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     const el = mount(<App {...props(confirming)} />);
     expect(el.querySelector('.a-sticky-top [aria-label="Stop task"]')).not.toBeNull();
     expect(el.querySelector('[aria-label="Run task"]')).toBeNull();

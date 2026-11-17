@@ -1157,3 +1157,61 @@ textarea {
 .a-idle__last {
   margin: var(--sp-1) 0 0;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Confirmation card (U7, UI_DESIGN §7.6)
+ * --------------------------------------------------------------------------------------------- */
+.a-confirm {
+  border-width: 2px;
+}
+.a-confirm__risk {
+  margin: 0 0 var(--sp-2);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+.a-confirm__action {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.a-confirm__values {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.a-confirm__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.a-confirm__masked {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  letter-spacing: 0.05em;
+}
+.a-confirm__clock {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.a-confirm__timer {
+  height: 3px;
+  margin-top: var(--sp-2);
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.a-confirm__timer-fill {
+  height: 100%;
+  background: var(--warn);
+}
+.a-confirm__keys {
+  margin: var(--sp-1) 0 0;
+}

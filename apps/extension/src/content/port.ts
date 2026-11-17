@@ -10,7 +10,7 @@
 // test double does not implement ports at all (verified directly: `runtime.onConnect.addListener`
 // throws "not implemented" there), so depending on it here would make this file untestable.
 
-import type { ContentToHostMessage, HostToContentMessage, WireAction, WireScreenNode } from '../shared/messages';
+import type { ContentToHostMessage, HostToContentMessage, OverlayTargetMessage, WireAction, WireScreenNode } from '../shared/messages';
 import { PORT_NAME, isHostToContentMessage } from '../shared/messages';
 import { log } from '../shared/logger';
 import { dispatchClick, dispatchClickPoint, dispatchScroll, dispatchSelect, dispatchType } from './execute/dispatch';
@@ -18,6 +18,7 @@ import { NodeResolutionRegistry, passesHitTest, runPreflight } from './execute/p
 import { waitForSettle } from './execute/settle';
 import { extractTextRuns } from './detect/spans';
 import { DeltaTracker } from './observe/delta';
+import { TargetOutline } from './overlay/target-outline';
 import { EpochTracker } from './observe/epochs';
 import { startObserving, type ScreenGraphObserverHandle } from './observe/observers';
 import { HostileDynamicTracker, VolatilityTracker } from './observe/volatility';
@@ -49,6 +50,10 @@ export class TopFrameSession {
   private readonly volatilityTracker = new VolatilityTracker();
   private readonly hostileDynamicTracker = new HostileDynamicTracker();
   private observerHandle: ScreenGraphObserverHandle | null = null;
+  // U7 (UI_DESIGN §8.1): the confirmation outline. `overlayToken` is bumped by every clear, so an
+  // outline whose target was still being resolved when a clear arrived is never shown afterwards.
+  private readonly outline = new TargetOutline();
+  private overlayToken = 0;
   // design.md §5.5: hostile-dynamic mode caps "observation cadence" — without this, a mutation
   // storm would trigger a full `sendGraph` (a real DOM walk) on every qualifying batch, which is
   // itself expensive work a hostile page could use to burn CPU indefinitely. Only applies while
@@ -82,6 +87,7 @@ export class TopFrameSession {
   }
 
   private teardown = (): void => {
+    this.clearOverlay();
     this.observerHandle?.disconnect();
     this.observerHandle = null;
     log({ code: 'observers_stopped' });
@@ -110,7 +116,38 @@ export class TopFrameSession {
       await this.sendGraph('requested');
       return;
     }
+    if (message.type === 'overlay-target') {
+      await this.showOverlay(message);
+      return;
+    }
+    if (message.type === 'overlay-clear') {
+      this.clearOverlay();
+      return;
+    }
     await this.handleDispatch(message.actionId, message.action);
+  }
+
+  private clearOverlay(): void {
+    this.overlayToken += 1;
+    this.outline.clear();
+  }
+
+  private async showOverlay(message: OverlayTargetMessage): Promise<void> {
+    this.clearOverlay();
+    const token = this.overlayToken;
+    if (message.point) {
+      this.outline.show(message.point, message.verb);
+      return;
+    }
+    const { graph } = await this.extractMerged();
+    const element = this.resolutionRegistry.resolve(message.nodeId!, this.resolutionRegistry.observe(graph, this.containerResolver));
+    // A clear (or a dispatch, or another outline) arrived while resolving: this one is stale.
+    if (token !== this.overlayToken) return;
+    if (!element) {
+      log({ code: 'overlay_target_unresolved' });
+      return;
+    }
+    this.outline.show(element, message.verb);
   }
 
   /** Own frame plus every reachable same-origin child, merged — the shape `NodeResolutionRegistry`
@@ -130,6 +167,10 @@ export class TopFrameSession {
   }
 
   private async sendGraph(reason: 'initial' | 'after_action' | 'requested' | 'reconcile'): Promise<void> {
+    // UI_DESIGN §15 rule 7: no overlay while the host reads the page. Only for the host's own
+    // request: the automatic re-sends on scroll and mutation must not remove the outline the user is
+    // looking at. The outline lives outside <body>, so it is never extracted either way.
+    if (reason === 'requested') this.clearOverlay();
     const { graph, wireNodes } = await this.extractMerged();
     this.resolutionRegistry.observe(graph, this.containerResolver);
     const delta = this.deltaTracker.compute(wireNodes, this.epochTracker.privacyEpoch);
@@ -155,6 +196,7 @@ export class TopFrameSession {
   }
 
   private async handleDispatch(actionId: string, action: WireAction): Promise<void> {
+    this.clearOverlay();
     const { graph } = await this.extractMerged();
     const index = this.resolutionRegistry.observe(graph, this.containerResolver);
 

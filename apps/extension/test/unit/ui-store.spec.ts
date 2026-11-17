@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { SessionEvent, StepRecord } from '../../src/host/session';
 import { distinctRefs, initialModel, isTaskLive, keptRefs, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
+import { confirmRequest } from './status-actions';
 
 function payload(stepId = 's-1'): SanitizedContext {
   return {
@@ -74,7 +75,7 @@ describe('panelReducer — one case per SessionEvent type', () => {
   });
 
   it('done: panel is done and open confirmation/question cards are closed', () => {
-    const open = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' }), session({ type: 'ask_user', question: 'q' }));
+    const open = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }), session({ type: 'ask_user', question: 'q' }));
     const next = run(open, session({ type: 'done' }));
     expect(next.panelState).toBe('done');
     expect(next.confirm).toBeNull();
@@ -93,9 +94,9 @@ describe('panelReducer — one case per SessionEvent type', () => {
   });
 
   it('confirmation_required: panel awaits, card data kept', () => {
-    const next = run(initialModel(), session({ type: 'confirmation_required', risk: 'medium', description: 'click on n7' }));
+    const next = run(initialModel(), session({ type: 'confirmation_required', risk: 'medium', request: confirmRequest() }));
     expect(next.panelState).toBe('awaiting-confirmation');
-    expect(next.confirm).toEqual({ risk: 'medium', description: 'click on n7' });
+    expect(next.confirm).toEqual({ risk: 'medium', request: confirmRequest() });
   });
 
   it('stopped CANCELLED: back to idle quietly, no error', () => {
@@ -112,7 +113,7 @@ describe('panelReducer — one case per SessionEvent type', () => {
   });
 
   it('stopped: closes a confirmation card that belongs to the dead task', () => {
-    const open = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const open = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     expect(run(open, session({ type: 'stopped', reason: 'CANCELLED' })).confirm).toBeNull();
   });
 
@@ -152,13 +153,13 @@ describe('panelReducer — direct actions', () => {
   });
 
   it('confirm_decided closes the card and resumes running', () => {
-    const waiting = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const waiting = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     expect(run(waiting, { type: 'confirm_decided' })).toMatchObject({ confirm: null, panelState: 'running' });
   });
 
   it('confirm_decided after Stop does NOT flip an idle panel back to running', () => {
     // Real bug in the old code: the card's 60 s timeout fired after Stop and set "running".
-    const waiting = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const waiting = run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     const stopped = run(waiting, session({ type: 'stopped', reason: 'CANCELLED' }));
     expect(run(stopped, { type: 'confirm_decided' }).panelState).toBe('idle');
   });
@@ -211,17 +212,17 @@ describe('selectStatusCard — precedence (U.10)', () => {
   it('a confirmation that arrives over an existing error replaces it', () => {
     const errored = run(initialModel(), { type: 'failed', code: 'GATEWAY_UNREACHABLE' });
     expect(selectStatusCard(errored)).toBe('error');
-    const confirming = run(errored, session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const confirming = run(errored, session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     expect(selectStatusCard(confirming)).toBe('confirmation');
   });
 
   it('holds even when the conditions are true at once (the rule reads fields, not panelState)', () => {
-    const both = withAll({ panelState: 'error', errorCode: 'X', confirm: { risk: 'low', description: 'x' } });
+    const both = withAll({ panelState: 'error', errorCode: 'X', confirm: { risk: 'low', request: confirmRequest() } });
     expect(selectStatusCard(both)).toBe('confirmation');
   });
 
   it('full order: guard block > confirmation > ask user > error > permission > loading > running > done > idle', () => {
-    const all = withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'low', description: 'd' }, askUser: { question: 'q' }, panelState: 'error' });
+    const all = withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'low', request: confirmRequest() }, askUser: { question: 'q' }, panelState: 'error' });
     const order: string[] = [];
     let m: PanelModel = all;
     order.push(selectStatusCard(m));
@@ -235,7 +236,7 @@ describe('selectStatusCard — precedence (U.10)', () => {
   });
 
   it('guard block outranks everything, including a pending confirmation', () => {
-    expect(selectStatusCard(withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'high', description: 'd' } }))).toBe('guard-block');
+    expect(selectStatusCard(withAll({ guardBlock: { rule: 'R', count: 1 }, confirm: { risk: 'high', request: confirmRequest() } }))).toBe('guard-block');
   });
 
   it('only the decision cards pin under the task bar', () => {
@@ -326,7 +327,7 @@ describe('selectFlowCard — a decision card does not hide the step it pauses (U
   const live = run(initialModel(), session({ type: 'stage', stage: 'act', stepIndex: 1, maxSteps: 30, at: 0 }), { type: 'state_set', state: 'running' });
 
   it('with a confirmation open and a live step, the flow slot keeps the step card', () => {
-    const confirming = run(live, session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    const confirming = run(live, session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() }));
     expect(selectStatusCard(confirming)).toBe('confirmation');
     expect(selectFlowCard(confirming)).toBe('running');
   });
@@ -336,7 +337,7 @@ describe('selectFlowCard — a decision card does not hide the step it pauses (U
   });
 
   it('with a confirmation but no live step, the flow slot is empty', () => {
-    expect(selectFlowCard(run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' })))).toBeNull();
+    expect(selectFlowCard(run(initialModel(), session({ type: 'confirmation_required', risk: 'high', request: confirmRequest() })))).toBeNull();
   });
 
   it('a guard block never keeps a step card (the task has stopped)', () => {

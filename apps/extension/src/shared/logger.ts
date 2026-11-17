@@ -17,6 +17,7 @@ export type LogCode =
   | 'action_dispatched'
   | 'action_result'
   | 'preflight_failed'
+  | 'overlay_target_unresolved'
   | 'settle_timeout'
   | 'controller_transition'
   | 'budget_exceeded'

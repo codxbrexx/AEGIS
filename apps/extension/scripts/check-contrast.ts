@@ -138,6 +138,9 @@ const PAIRS: Pair[] = [
   { label: 'body text on a danger card (guard block, error)', fg: 'text', bg: 'dangerBg' },
   { label: 'reason-code line (muted) on a danger card', fg: 'textMuted', bg: 'dangerBg' },
   { label: 'reason-code line (muted) on a raised card', fg: 'textMuted', bg: 'surfaceRaised' },
+  // U7 confirmation card (warn background).
+  { label: 'confirmation action and masked value on the warn card', fg: 'text', bg: 'warnBg' },
+  { label: 'confirmation countdown and key hint (muted) on the warn card', fg: 'textMuted', bg: 'warnBg' },
 ];
 
 function checkTheme(theme: Theme, name: string): string[] {

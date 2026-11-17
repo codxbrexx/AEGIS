@@ -8,6 +8,7 @@ import { ReportView } from '../../src/ui/ReportView';
 import { ConfirmAction } from '../../src/ui/ConfirmAction';
 import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
 import type { StepRecord } from '../../src/host/session';
+import { confirmRequest } from './status-actions';
 
 let container: HTMLDivElement;
 
@@ -41,21 +42,21 @@ describe('PanelStates (T-2.30 / T-3.31 / T-3.34 AC — eight states, visually di
 });
 
 describe('ConfirmAction (T-3.31 AC)', () => {
-  it('renders the description and risk level, and calls onDecide(true) on Allow once', () => {
+  it('renders the action and risk level, and calls onDecide(true) on Allow once', () => {
     const onDecide = vi.fn();
-    const el = mount(<ConfirmAction risk="high" description="Type Aadhaar into field X?" onDecide={onDecide} />);
-    expect(el.textContent).toContain('Type Aadhaar into field X?');
-    expect(el.textContent).toContain('high risk');
-    const [allow] = el.querySelectorAll('button');
-    allow!.dispatchEvent(new Event('click', { bubbles: true }));
+    const el = mount(<ConfirmAction risk="high" request={confirmRequest({ op: 'type', targetName: 'Aadhaar number' })} onDecide={onDecide} />);
+    expect(el.textContent).toContain('Type into “Aadhaar number”');
+    expect(el.textContent).toContain('High risk');
+    const allow = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Allow once')!;
+    allow.dispatchEvent(new Event('click', { bubbles: true }));
     expect(onDecide).toHaveBeenCalledWith(true);
   });
 
   it('calls onDecide(false) on Deny', () => {
     const onDecide = vi.fn();
-    const el = mount(<ConfirmAction risk="medium" description="desc" onDecide={onDecide} />);
-    const [, deny] = el.querySelectorAll('button');
-    deny!.dispatchEvent(new Event('click', { bubbles: true }));
+    const el = mount(<ConfirmAction risk="medium" request={confirmRequest()} onDecide={onDecide} />);
+    const deny = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Deny')!;
+    deny.dispatchEvent(new Event('click', { bubbles: true }));
     expect(onDecide).toHaveBeenCalledWith(false);
   });
 });

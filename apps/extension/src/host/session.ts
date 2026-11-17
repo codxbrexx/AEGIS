@@ -17,11 +17,12 @@
 import type { ActionPlan } from '@aegis/protocol';
 import type { RecognizerMatch } from '@aegis/recognizers';
 import type { Policy } from '@aegis/policy';
-import { defaultPolicy } from '@aegis/policy';
+import { defaultPolicy, isPresenceOnly } from '@aegis/policy';
 import { classifyAction } from './actions/dispatch';
 import { plannedActionViews, type PlannedActionView } from './actions/plan-view';
 import { rehydrationRequiresConfirmation, resolveRehydration } from './actions/rehydrate';
-import { classifyRisk, requiresConfirmation, type RiskLevel, type RiskSignals } from './actions/risk';
+import { classifyRisk, requiresConfirmation, riskReasons, type RiskLevel, type RiskSignals } from './actions/risk';
+import { overlayVerbOf, type ConfirmationRequest } from './actions/confirmation';
 import { validatePlan, type HardDenialContext } from './actions/validator';
 import { BudgetTracker, DEFAULT_BUDGETS, type BudgetLimits } from './controller/budgets';
 import { Controller } from './controller/machine';
@@ -39,7 +40,7 @@ import { GeometryDigestGuard } from './capture/digest';
 import { runPerceptionStep, type CaptureFn } from './perception-client/run-step';
 import type { AblationArm } from '../shared/ablation';
 import type { BudgetReasonCode } from '../shared/errors';
-import type { GraphMessage, PreflightFailureReason, WireScreenNode } from '../shared/messages';
+import type { GraphMessage, OverlayTargetMessage, PreflightFailureReason, WireScreenNode } from '../shared/messages';
 import type { Box } from '../shared/worker-protocol';
 
 export interface StepStageTimings {
@@ -87,7 +88,8 @@ export type SessionEvent =
   | { type: 'ask_user'; question: string }
   | { type: 'stopped'; reason: SessionStopReason }
   | { type: 'done'; summary?: string }
-  | { type: 'confirmation_required'; risk: RiskLevel; description: string }
+  /** The panel's confirmation card. Masked in the host (see `actions/confirmation.ts`). */
+  | { type: 'confirmation_required'; risk: RiskLevel; request: ConfirmationRequest }
   /** `count`: how many offending items the guard's failing rule found (phase_ui_panel.md §5.3). */
   | { type: 'guard_blocked'; rule: string; entity?: string; count: number }
   | { type: 'rehydration_rejected'; code: string }
@@ -119,7 +121,7 @@ export interface SessionDeps {
    * auto-approve, since Phase 2's panel doesn't yet render a confirmation card (deferred to
    * Phase 3's T-3.32-adjacent UI work); the risk classification and the gate itself both exist
    * now so that UI is additive, not a redesign. */
-  confirm?: (risk: RiskLevel, description: string) => Promise<boolean>;
+  confirm?: (risk: RiskLevel, request: ConfirmationRequest) => Promise<boolean>;
   /** Phase 4: absent (the default) means every step stays L0/text-only, exactly Phase 3's
    * behaviour — every existing caller/test that doesn't set this is unaffected. Present, it wires
    * the perception worker into the step loop: capture → `perceive` → (after fusion) `compose` →
@@ -237,8 +239,31 @@ export class Session {
 
   cancel(): void {
     this.controller.send({ type: 'cancel' });
+    this.clearOutline();
     this.vault.clear();
     this.deps.onEvent({ type: 'stopped', reason: 'CANCELLED' });
+  }
+
+  /** Shows the card (and the on-page outline, when there is a target), waits for the user, and
+   * removes the outline whatever the outcome: allow, deny, the card's timeout (a deny) or Stop. */
+  private async askConfirmation(risk: RiskLevel, request: ConfirmationRequest, outline: Omit<OverlayTargetMessage, 'type'> | null, ifNoConfirmer: boolean): Promise<boolean> {
+    if (outline) this.deps.contentPort.showTargetOutline(outline);
+    this.deps.onEvent({ type: 'confirmation_required', risk, request });
+    try {
+      return this.deps.confirm ? await this.deps.confirm(risk, request) : ifNoConfirmer;
+    } finally {
+      if (outline) this.clearOutline();
+    }
+  }
+
+  private clearOutline(): void {
+    // After Stop the port may already be gone; an outline on a page we no longer talk to is the
+    // content script's to clear (it clears on disconnect).
+    try {
+      this.deps.contentPort.clearOverlay();
+    } catch {
+      /* port closed */
+    }
   }
 
   private emitState(): void {
@@ -598,10 +623,17 @@ export class Session {
 
     let confirmed = true;
     if (rehydrationRequiresConfirmation(this.policy, description.entity)) {
-      const preview = '•'.repeat(Math.max(0, description.len - 4)) + `#${description.len}`;
-      const desc = `Type your ${description.entity} (${preview}) into "${targetNode.name}"?`;
-      this.deps.onEvent({ type: 'confirmation_required', risk: 'high', description: desc });
-      confirmed = this.deps.confirm ? await this.deps.confirm('high', desc) : false;
+      // design.md §9.4: a partially masked preview, local only. Secrets (the policy's presence-only
+      // list) show bullets only. The target name is the sanitized one the server saw, never
+      // `targetNode.name` (the raw page string, which can itself hold personal data).
+      const request: ConfirmationRequest = {
+        op: 'type',
+        targetName: this.sentNodeNames.get(req.node),
+        reasons: [description.class === 'CRITICAL' ? 'rehydrate_critical' : 'rehydrate_confirm'],
+        values: [{ ref: req.ref, entity: description.entity, sensitivity: description.class, masked: this.vault.preview(req.ref, !isPresenceOnly(this.policy, description.entity)) ?? '•'.repeat(8) }],
+        outlined: true,
+      };
+      confirmed = await this.askConfirmation('high', request, { verb: 'type', nodeId: req.node }, false);
     }
 
     const result = resolveRehydration(this.vault, this.policy, req.ref, {
@@ -654,9 +686,18 @@ export class Session {
       const signals: RiskSignals = {};
       const level = classifyRisk(classified.action, signals);
       if (requiresConfirmation(level)) {
-        const description = `${classified.action.op} on ${'node' in classified.action ? classified.action.node : 'the page'}`;
-        this.deps.onEvent({ type: 'confirmation_required', risk: level, description });
-        const approved = this.deps.confirm ? await this.deps.confirm(level, description) : true;
+        const action = classified.action;
+        const nodeId = 'node' in action && typeof action.node === 'string' ? action.node : undefined;
+        const outline: Omit<OverlayTargetMessage, 'type'> | null =
+          action.op === 'click_point' ? { verb: 'click', point: { x: action.x, y: action.y } } : nodeId ? { verb: overlayVerbOf(action.op), nodeId } : null;
+        const request: ConfirmationRequest = {
+          op: action.op,
+          targetName: nodeId ? this.sentNodeNames.get(nodeId) : undefined,
+          reasons: riskReasons(action, signals),
+          values: [],
+          outlined: outline !== null,
+        };
+        const approved = await this.askConfirmation(level, request, outline, true);
         if (!approved) {
           this.stop('CONFIRM_DECLINED');
           return 'stopped';

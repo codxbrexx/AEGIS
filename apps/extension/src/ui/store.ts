@@ -10,6 +10,7 @@
 // confirmation description arrives from the host already masked (design.md §9.4).
 
 import type { SanitizedContext } from '@aegis/protocol';
+import type { ConfirmationRequest } from '../host/actions/confirmation';
 import type { PlannedActionView } from '../host/actions/plan-view';
 import type { SessionEvent, StageName, StepRecord } from '../host/session';
 import type { PanelState } from './PanelStates';
@@ -83,7 +84,8 @@ export interface PanelModel {
   lastTask: LastTask | null;
   /** Bumped by "New task" so the task bar starts empty and takes focus. */
   inputEpoch: number;
-  confirm: { risk: 'low' | 'medium' | 'high'; description: string } | null;
+  /** Masked in the host before it gets here (`host/actions/confirmation.ts`). */
+  confirm: { risk: 'low' | 'medium' | 'high'; request: ConfirmationRequest } | null;
   askUser: { question: string } | null;
   /** `null` until the first `stage` event of a task. Kept after the step ends (it shows the
    * outcome) until the next step's first stage replaces it, and cleared when a task starts. */
@@ -292,7 +294,7 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
     }
 
     case 'confirmation_required':
-      return { ...model, panelState: 'awaiting-confirmation', confirm: { risk: event.risk, description: event.description } };
+      return { ...model, panelState: 'awaiting-confirmation', confirm: { risk: event.risk, request: event.request } };
 
     case 'stopped':
       // A card for a task that is over must not outlive it. The guard-block card is the

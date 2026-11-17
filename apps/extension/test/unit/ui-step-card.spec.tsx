@@ -191,7 +191,7 @@ describe('StepCard inside the App (U4 wiring)', () => {
   const run = (model: PanelModel, ...actions: PanelAction[]) => actions.reduce(panelReducer, model);
   const props = (model: PanelModel): AppProps => ({
     model, health: 'ok', backend: null, modelsLoadedMB: null, memory: null, showRawPayload: true,
-    onStart: () => {}, onStop: () => {}, onOpenSettings: () => {}, onSelectTab: () => {}, onConfirmDecision: () => {}, onGuardRetry: () => {}, onGuardStop: () => {}, onUnredact: () => {},
+    onStart: () => {}, onStop: () => {}, onOpenSettings: () => {}, onSelectTab: () => {}, onSelectStep: () => {}, onConfirmDecision: () => {}, onGuardRetry: () => {}, onGuardStop: () => {}, onUnredact: () => {},
   });
 
   it('a running task shows the step card in the flow area', () => {

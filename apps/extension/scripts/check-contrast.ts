@@ -15,6 +15,7 @@
 
 interface Theme {
   bg: string;
+  surface: string;
   surfaceRaised: string;
   border: string;
   text: string;
@@ -38,6 +39,7 @@ interface Theme {
 // own comment on these three tokens for the measured before/after.
 const LIGHT: Theme = {
   bg: '#FFFFFF',
+  surface: '#F7F8FA',
   surfaceRaised: '#FFFFFF',
   border: '#E2E6EB',
   text: '#111827',
@@ -60,6 +62,7 @@ const LIGHT: Theme = {
 // for white button text to clear 4.5:1; see style.css's comment on `--accent-contrast`.
 const DARK: Theme = {
   bg: '#0B0F14',
+  surface: '#131922',
   surfaceRaised: '#1A212C',
   border: '#29313D',
   text: '#F3F4F6',
@@ -120,6 +123,14 @@ const PAIRS: Pair[] = [
   { label: 'danger text on page background', fg: 'danger', bg: 'bg' },
   { label: 'sealed-chip text on sealed-chip background', fg: 'sealed', bg: 'sealedBg' },
   { label: 'raw-JSON text on the code block background', fg: 'codeText', bg: 'codeBg' },
+  // U5 (proof tab): sensitivity-class chips sit on --surface; the blocked band is a danger fill with
+  // page-background-coloured text; the "sent in clear" headline is warn text on the page.
+  { label: 'blocked-band label on danger fill', fg: 'bg', bg: 'danger' },
+  { label: 'warn text on page background', fg: 'warn', bg: 'bg' },
+  { label: 'CRITICAL chip text on chip background', fg: 'danger', bg: 'surface' },
+  { label: 'HIGH chip text on chip background', fg: 'warn', bg: 'surface' },
+  { label: 'MEDIUM chip text on chip background', fg: 'accent', bg: 'surface' },
+  { label: 'LOW chip text on chip background', fg: 'textMuted', bg: 'surface' },
 ];
 
 function checkTheme(theme: Theme, name: string): string[] {

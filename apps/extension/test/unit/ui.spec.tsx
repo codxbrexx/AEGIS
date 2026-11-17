@@ -7,10 +7,7 @@ import { StepTimeline } from '../../src/ui/StepTimeline';
 import { ReportView } from '../../src/ui/ReportView';
 import { ConfirmAction } from '../../src/ui/ConfirmAction';
 import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
-import { RedactionSummary } from '../../src/ui/RedactionSummary';
-import { PayloadViewer } from '../../src/ui/PayloadViewer';
 import type { StepRecord } from '../../src/host/session';
-import type { SanitizedContext } from '@aegis/protocol';
 
 let container: HTMLDivElement;
 
@@ -78,23 +75,6 @@ describe('GuardBlockCard (T-3.34 AC)', () => {
   });
 });
 
-describe('RedactionSummary (T-3.33 AC)', () => {
-  it('shows counts by entity and the coverage triple', () => {
-    const el = mount(
-      <RedactionSummary
-        redactions={[
-          { ref: '⟪AADHAAR#1⟫', entity: 'AADHAAR', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 0.95, sources: [], unverified: false } as never,
-          { ref: null, entity: 'PASSWORD', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 1, sources: [], unverified: false } as never,
-        ]}
-        coverage={{ cleared: 0.8, redacted: 0.2, unanalysed: 0 }}
-      />,
-    );
-    expect(el.textContent).toContain('AADHAAR 1');
-    expect(el.textContent).toContain('PASSWORD 1');
-    expect(el.textContent).toContain('80%');
-  });
-});
-
 describe('TaskInput (T-2.26 AC)', () => {
   it('shows a Run button when idle and calls onStart with the trimmed task text', async () => {
     const onStart = vi.fn();
@@ -156,57 +136,5 @@ describe('ReportView (T-2.29 AC — FR-5)', () => {
   it('renders content with no title', () => {
     const el = mount(<ReportView content="Done" />);
     expect(el.textContent).toContain('Done');
-  });
-});
-
-function fakePayload(): SanitizedContext {
-  return {
-    schema: 'AEGIS/1',
-    step_id: 's-1',
-    task: 'log in',
-    reason: 'initial',
-    viewport: { w: 800, h: 600, dpr: 1, scroll_y: 0, doc_h: 600 },
-    page: { category: 'unknown', title: 'Test' },
-    nodes: [],
-    text: [],
-    redactions: [{ ref: '⟪AADHAAR#1⟫', entity: 'AADHAAR', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 0.95, sources: [], unverified: false }] as never,
-    unexplained: [],
-    coverage: { cleared: 1, redacted: 0, unanalysed: 0 },
-    image: null,
-    history: [],
-    client_timing: {},
-  };
-}
-
-describe('PayloadViewer (T-3.32, FR-34, AC-9)', () => {
-  it('the exact bytes are hidden until the toggle is pressed', async () => {
-    const el = mount(<PayloadViewer payload={fakePayload()} />);
-    expect(el.textContent).not.toContain('⟪AADHAAR#1⟫');
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve(); // flush Preact's microtask-scheduled re-render
-    expect(el.textContent).toContain('⟪AADHAAR#1⟫');
-    expect(el.textContent).toContain('"schema": "AEGIS/1"');
-  });
-
-  it('T-4.22: shows the composed image alongside the bytes when one was sent', async () => {
-    const payload = fakePayload();
-    payload.image = { level: 'L1', region: [0, 0, 100, 100], scale: 1, format: 'image/webp', sha256: 'a'.repeat(64), data: 'ZmFrZQ==', legend: 'Grey = unanalysed.' };
-    const el = mount(<PayloadViewer payload={payload} />);
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve();
-    const img = el.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img!.getAttribute('src')).toBe('data:image/webp;base64,ZmFrZQ==');
-    expect(el.textContent).toContain('Grey = unanalysed.');
-  });
-
-  it('renders no image element when payload.image is null (the common L0 case)', async () => {
-    const el = mount(<PayloadViewer payload={fakePayload()} />);
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve();
-    expect(el.querySelector('img')).toBeNull();
   });
 });

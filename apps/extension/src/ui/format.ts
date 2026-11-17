@@ -49,3 +49,44 @@ export function formatMB(mb: number): string {
 export function formatPercent(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
 }
+
+/** UI_DESIGN.md §7.9c — the coverage bar's legend in whole percents that SUM TO 100.
+ *
+ * Rounding each of three fractions independently can give 99 or 101 ("61 + 39 + 1"), which on a
+ * proof surface reads as an error. Largest-remainder rounding fixes that: floor each share, then
+ * hand the leftover points to the shares with the biggest fractional parts. Shares are normalised
+ * by their own sum first, so inputs that are slightly off 1 still total 100. Returns `null` when
+ * there is nothing to show (all zero), rather than inventing a split. */
+export function wholePercents(coverage: { cleared: number; redacted: number; unanalysed: number }): [number, number, number] | null {
+  const parts = [coverage.cleared, coverage.redacted, coverage.unanalysed].map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+  const total = parts[0]! + parts[1]! + parts[2]!;
+  if (total <= 0) return null;
+  const exact = parts.map((p) => (p / total) * 100);
+  const floors = exact.map(Math.floor);
+  let leftover = 100 - floors.reduce((a, b) => a + b, 0);
+  const byRemainder = exact.map((e, i) => ({ i, r: e - floors[i]! })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of byRemainder) {
+    if (leftover <= 0) break;
+    floors[i]! += 1;
+    leftover -= 1;
+  }
+  return [floors[0]!, floors[1]!, floors[2]!];
+}
+
+/** UI_DESIGN.md §7.9e — "Exact bytes sent (12.4 KB)". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The detection channel a redaction came from, as the recognizers emit it: `dom:aadhaar`,
+ * `pattern:aadhaar+verhoeff`, `ner:person_name`, `vision:face`. Grouped by the part before the
+ * colon and shown exactly as emitted, rather than renamed to a vocabulary the code does not use. */
+export function channelOf(source: string): string {
+  const head = source.split(':')[0];
+  return head ? head : source;
+}
+
+export const SENSITIVITY_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
+export type SensitivityClass = (typeof SENSITIVITY_ORDER)[number];

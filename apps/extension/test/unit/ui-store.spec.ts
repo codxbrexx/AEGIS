@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { SessionEvent, StepRecord } from '../../src/host/session';
-import { initialModel, isTaskLive, panelReducer, PINNED_CARDS, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
+import { initialModel, isTaskLive, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
 
 function payload(stepId = 's-1'): SanitizedContext {
   return {
@@ -33,21 +33,28 @@ function run(model: PanelModel, ...actions: PanelAction[]): PanelModel {
 const session = (event: SessionEvent, ledgerPayload?: SanitizedContext | null): PanelAction => ({ type: 'session', event, ledgerPayload });
 
 describe('panelReducer — one case per SessionEvent type', () => {
-  it('step: appends the step and takes the ledger payload', () => {
+  it('step: appends the step and records its payload as sent, one entry per step in order', () => {
     const next = run(initialModel(), session({ type: 'step', step: step(1) }, payload('s-1')), session({ type: 'step', step: step(2) }, payload('s-2')));
     expect(next.steps.map((s) => s.stepIndex)).toEqual([1, 2]);
-    expect(next.lastPayload?.step_id).toBe('s-2');
+    expect(next.payloads.map((p) => [p.stepId, p.status])).toEqual([['s-1', 'sent'], ['s-2', 'sent']]);
   });
 
-  it('step: with no ledger payload keeps the previous one rather than blanking it', () => {
+  it('step: with no ledger payload keeps the one the preview already stored, now marked sent', () => {
     const withPreview = run(initialModel(), session({ type: 'sanitized_preview', payload: payload('s-1') }));
     const next = run(withPreview, session({ type: 'step', step: step(1) }, null));
-    expect(next.lastPayload?.step_id).toBe('s-1');
+    expect(next.payloads).toHaveLength(1);
+    expect(next.payloads[0]).toMatchObject({ stepId: 's-1', status: 'sent' });
+    expect(next.payloads[0]?.payload?.step_id).toBe('s-1');
   });
 
-  it('sanitized_preview: stored, so the proof survives a failed server call (DR-2)', () => {
+  it('step: with no payload at all adds no empty entry', () => {
+    expect(run(initialModel(), session({ type: 'step', step: step(1) }, null)).payloads).toEqual([]);
+  });
+
+  it('sanitized_preview: stored as "sending", so the proof survives a failed server call (DR-2)', () => {
     const next = run(initialModel(), session({ type: 'sanitized_preview', payload: payload('s-9') }));
-    expect(next.lastPayload?.step_id).toBe('s-9');
+    expect(next.payloads).toHaveLength(1);
+    expect(next.payloads[0]).toMatchObject({ stepId: 's-9', status: 'sending' });
   });
 
   it('report: stored, and the Report tab gets a dot while another tab is open', () => {
@@ -339,5 +346,127 @@ describe('selectFlowCard — a decision card does not hide the step it pauses (U
   it('non-pinned cards flow exactly as before', () => {
     expect(selectFlowCard(live)).toBe('running');
     expect(selectFlowCard(initialModel())).toBe('idle');
+  });
+});
+
+describe('payload entries and their honest status (U5)', () => {
+  const preview = (id: string): PanelAction => session({ type: 'sanitized_preview', payload: payload(id) });
+
+  it('a preview then a step: sending → sent', () => {
+    const sending = run(initialModel(), preview('s-1'));
+    expect(sending.payloads[0]?.status).toBe('sending');
+    expect(run(sending, session({ type: 'step', step: step(1) }, payload('s-1'))).payloads[0]?.status).toBe('sent');
+  });
+
+  it('a server failure marks the in-flight payload "unsent" (DR-2: prepared, not sent)', () => {
+    const next = run(initialModel(), preview('s-1'), session({ type: 'stopped', reason: 'SERVER_ERROR' }));
+    expect(next.payloads[0]?.status).toBe('unsent');
+    expect(next.payloads[0]?.payload).not.toBeNull(); // the sanitized bytes stay inspectable
+  });
+
+  it('a task stopped while a request was in flight is "unconfirmed", never claimed sent or unsent', () => {
+    expect(run(initialModel(), preview('s-1'), session({ type: 'stopped', reason: 'CANCELLED' })).payloads[0]?.status).toBe('unconfirmed');
+    expect(run(initialModel(), preview('s-1'), session({ type: 'stopped', reason: 'STEPS_EXCEEDED' as never })).payloads[0]?.status).toBe('unconfirmed');
+  });
+
+  it('stopping does not change payloads that were already sent', () => {
+    const sent = run(initialModel(), preview('s-1'), session({ type: 'step', step: step(1) }, payload('s-1')), preview('s-2'));
+    const next = run(sent, session({ type: 'stopped', reason: 'SERVER_ERROR' }));
+    expect(next.payloads.map((p) => p.status)).toEqual(['sent', 'unsent']);
+  });
+
+  it('PRIVACY: a guard block records the step as blocked with NO payload (it may hold the caught value)', () => {
+    const next = run(initialModel(), { type: 'session', event: { type: 'stage', stage: 'guard', stepIndex: 3, maxSteps: 30, at: 0 } }, session({ type: 'guard_blocked', rule: 'VAULT_LEAK', entity: 'AADHAAR' }));
+    expect(next.payloads).toHaveLength(1);
+    expect(next.payloads[0]).toMatchObject({ stepId: 's-3', status: 'blocked', payload: null, blocked: { rule: 'VAULT_LEAK', entity: 'AADHAAR' } });
+  });
+
+  it('a blocked step with no live step falls back to the next step number', () => {
+    const next = run(initialModel(), session({ type: 'step', step: step(1) }, payload('s-1')), session({ type: 'guard_blocked', rule: 'SCHEMA' }));
+    expect(next.payloads.map((p) => p.stepId)).toEqual(['s-1', 's-2']);
+  });
+
+  it('the same step id is replaced, not duplicated', () => {
+    const next = run(initialModel(), preview('s-1'), preview('s-1'));
+    expect(next.payloads).toHaveLength(1);
+  });
+
+  it('a new task clears the payloads, the selection and the un-redactions', () => {
+    const dirty = run(initialModel(), preview('s-1'), { type: 'step_selected', stepId: 's-1' }, { type: 'unredacted', ref: '⟪EMAIL#1⟫' });
+    expect(run(dirty, { type: 'task_started' })).toMatchObject({ payloads: [], selectedStep: null, unredacted: [] });
+  });
+});
+
+describe('step selection (U5)', () => {
+  const two = run(initialModel(), session({ type: 'step', step: step(1) }, payload('s-1')), session({ type: 'step', step: step(2) }, payload('s-2')));
+
+  it('follows the latest by default', () => {
+    expect(selectedEntry(two)?.stepId).toBe('s-2');
+  });
+
+  it('shows a picked earlier step', () => {
+    expect(selectedEntry(run(two, { type: 'step_selected', stepId: 's-1' }))?.stepId).toBe('s-1');
+  });
+
+  it('a pinned step stays pinned when a newer step arrives', () => {
+    const pinned = run(two, { type: 'step_selected', stepId: 's-1' }, session({ type: 'step', step: step(3) }, payload('s-3')));
+    expect(selectedEntry(pinned)?.stepId).toBe('s-1');
+  });
+
+  it('null goes back to following the latest', () => {
+    expect(selectedEntry(run(two, { type: 'step_selected', stepId: 's-1' }, { type: 'step_selected', stepId: null }))?.stepId).toBe('s-2');
+  });
+
+  it('a selection that no longer exists falls back to the latest rather than showing nothing', () => {
+    expect(selectedEntry(run(two, { type: 'step_selected', stepId: 's-99' }))?.stepId).toBe('s-2');
+  });
+
+  it('there is no entry before anything was sent', () => {
+    expect(selectedEntry(initialModel())).toBeNull();
+  });
+});
+
+describe('un-redaction record (U5, FR-36)', () => {
+  it('records a ref once', () => {
+    const next = run(initialModel(), { type: 'unredacted', ref: '⟪EMAIL#1⟫' }, { type: 'unredacted', ref: '⟪EMAIL#1⟫' });
+    expect(next.unredacted).toEqual(['⟪EMAIL#1⟫']);
+  });
+
+  it('a payload built after an un-redaction remembers it, so its headline cannot claim "0 raw values"', () => {
+    const before = run(initialModel(), session({ type: 'sanitized_preview', payload: payload('s-1') }));
+    const after = run(before, { type: 'unredacted', ref: '⟪EMAIL#1⟫' }, session({ type: 'sanitized_preview', payload: payload('s-2') }));
+    expect(after.payloads[0]?.unredactedRefs).toEqual([]); // already sent before the click
+    expect(after.payloads[1]?.unredactedRefs).toEqual(['⟪EMAIL#1⟫']);
+  });
+});
+
+describe('a payload is "sent" as soon as the server has answered, not when the step ends', () => {
+  const preview = (id: string): PanelAction => session({ type: 'sanitized_preview', payload: payload(id) });
+  const stage = (name: string, stepIndex = 1): PanelAction => session({ type: 'stage', stage: name as never, stepIndex, maxSteps: 30, at: 0 });
+
+  it('the validate stage begins only after the server replied, so it marks the step sent', () => {
+    // Real bug found in the browser: the headline said "Sending…" while the user was confirming an
+    // action the server had already planned, because `sent` waited for the whole step to finish.
+    const next = run(initialModel(), preview('s-1'), stage('server'), stage('validate'));
+    expect(next.payloads[0]?.status).toBe('sent');
+  });
+
+  it('it is still "sending" while the request is in flight (the server stage)', () => {
+    expect(run(initialModel(), preview('s-1'), stage('guard'), stage('server')).payloads[0]?.status).toBe('sending');
+  });
+
+  it('only the step whose validation began is marked', () => {
+    const next = run(initialModel(), preview('s-1'), preview('s-2'), stage('validate', 2));
+    expect(next.payloads.map((p) => p.status)).toEqual(['sending', 'sent']);
+  });
+
+  it('a failed server call never reaches validate, so it still ends "unsent"', () => {
+    const next = run(initialModel(), preview('s-1'), stage('server'), session({ type: 'stopped', reason: 'SERVER_ERROR' }));
+    expect(next.payloads[0]?.status).toBe('unsent');
+  });
+
+  it('does not touch a blocked or already-sent entry', () => {
+    const blocked = run(initialModel(), stage('guard'), session({ type: 'guard_blocked', rule: 'R' }), stage('validate'));
+    expect(blocked.payloads[0]?.status).toBe('blocked');
   });
 });

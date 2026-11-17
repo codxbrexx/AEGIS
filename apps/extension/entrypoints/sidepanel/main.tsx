@@ -378,7 +378,11 @@ function App() {
         dispatch({ type: 'guard_dismissed' });
         session?.cancel();
       }}
-      onUnredact={(ref, reason) => session?.unredact(ref, reason)}
+      onSelectStep={(stepId) => dispatch({ type: 'step_selected', stepId })}
+      onUnredact={(ref, reason) => {
+        // Only record it as un-redacted if the session actually accepted the ref.
+        if (session?.unredact(ref, reason)) dispatch({ type: 'unredacted', ref });
+      }}
     />
   );
 }

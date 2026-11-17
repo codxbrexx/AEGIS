@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // phase_ui_panel.md U.10 / U.11 — layout, StatusZone precedence and pinning, tabs wiring, and the
 // tab-storage convenience. Reducer logic itself is in ui-store.spec.ts.
+import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, type AppProps } from '../../src/ui/App';
@@ -42,6 +43,7 @@ function props(model: PanelModel, overrides: Partial<AppProps> = {}): AppProps {
     onStop: () => {},
     onOpenSettings: () => {},
     onSelectTab: () => {},
+    onSelectStep: () => {},
     onConfirmDecision: () => {},
     onGuardRetry: () => {},
     onGuardStop: () => {},
@@ -206,5 +208,72 @@ describe('tab-storage', () => {
     expect(loadStoredTab(broken)).toBeUndefined();
     expect(() => storeTab('report', broken)).not.toThrow();
     expect(() => storeTab('report', undefined)).not.toThrow();
+  });
+});
+
+describe('focus not obscured: scroll padding follows the real sticky heights', () => {
+  // Effects only flush inside act(); these tests are about an effect.
+  function mountAct(vnode: preact.ComponentChild): HTMLDivElement {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    mounted.push(el);
+    act(() => render(vnode, el));
+    return el;
+  }
+
+  const original = { ro: globalThis.ResizeObserver, h: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight') };
+  afterEach(() => {
+    globalThis.ResizeObserver = original.ro as typeof ResizeObserver;
+    if (original.h) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', original.h);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight;
+    document.documentElement.style.removeProperty('--a-sticky-h');
+  });
+
+  function stubLayout(stickyHeight: () => number) {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('a-header') ? 48 : this.classList.contains('a-sticky-top') ? stickyHeight() : 0;
+      },
+    });
+    const instances: { cb: () => void; disconnected: boolean }[] = [];
+    globalThis.ResizeObserver = class {
+      private readonly inst: { cb: () => void; disconnected: boolean };
+      constructor(cb: () => void) {
+        this.inst = { cb, disconnected: false };
+        instances.push(this.inst);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        this.inst.disconnected = true;
+      }
+    } as unknown as typeof ResizeObserver;
+    return instances;
+  }
+
+  it('publishes header + sticky block height as --a-sticky-h, and updates it when the block resizes', () => {
+    let sticky = 100;
+    const observers = stubLayout(() => sticky);
+    mountAct(<App {...props(initialModel())} />);
+    expect(document.documentElement.style.getPropertyValue('--a-sticky-h')).toBe('148px');
+    sticky = 260; // a tall confirmation card pinned
+    act(() => observers[0]!.cb());
+    expect(document.documentElement.style.getPropertyValue('--a-sticky-h')).toBe('308px');
+  });
+
+  it('stops observing and clears the variable when the panel unmounts', () => {
+    const observers = stubLayout(() => 100);
+    const el = mountAct(<App {...props(initialModel())} />);
+    act(() => render(null, el));
+    expect(observers[0]!.disconnected).toBe(true);
+    expect(document.documentElement.style.getPropertyValue('--a-sticky-h')).toBe('');
+  });
+
+  it('without ResizeObserver it simply does not publish (the CSS fallback applies) and does not throw', () => {
+    // @ts-expect-error simulating an engine without ResizeObserver
+    delete globalThis.ResizeObserver;
+    expect(() => mountAct(<App {...props(initialModel())} />)).not.toThrow();
+    expect(document.documentElement.style.getPropertyValue('--a-sticky-h')).toBe('');
   });
 });

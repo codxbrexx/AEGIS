@@ -19,6 +19,7 @@ import type { RecognizerMatch } from '@aegis/recognizers';
 import type { Policy } from '@aegis/policy';
 import { defaultPolicy } from '@aegis/policy';
 import { classifyAction } from './actions/dispatch';
+import { plannedActionViews, type PlannedActionView } from './actions/plan-view';
 import { rehydrationRequiresConfirmation, resolveRehydration } from './actions/rehydrate';
 import { classifyRisk, requiresConfirmation, type RiskLevel, type RiskSignals } from './actions/risk';
 import { validatePlan, type HardDenialContext } from './actions/validator';
@@ -51,6 +52,8 @@ export interface StepStageTimings {
   act: number;
 }
 
+export type StageName = keyof StepStageTimings;
+
 export interface StepRecord {
   stepIndex: number;
   stepId: string;
@@ -61,6 +64,13 @@ export interface StepRecord {
 
 export type SessionEvent =
   | { type: 'state'; state: ReturnType<Controller['getState']> }
+  /** A pipeline stage has just begun (phase_ui_panel.md U4). Emitted by the step loop at the real
+   * stage boundaries, not derived from `state`: the controller's state moves *before* the work
+   * (`observed` is sent as observing starts, so the state reads PERCEIVING during observe), so it
+   * cannot say which stage is actually running. `at` is the session clock (`Date.now()`). */
+  | { type: 'stage'; stage: StageName; stepIndex: number; maxSteps: number; at: number }
+  /** The validated plan for a step, as the card may show it. See `actions/plan-view.ts`. */
+  | { type: 'plan'; stepIndex: number; actions: PlannedActionView[] }
   | { type: 'step'; step: StepRecord }
   | { type: 'report'; title?: string; content: string }
   | { type: 'ask_user'; question: string }
@@ -152,9 +162,14 @@ export class Session {
   // per `main.tsx`'s own per-task perception-worker lifetime comment) starts with an empty set,
   // which is exactly "it expires with the session" (phase_6_tier2_parity.md's AC).
   private readonly unredactedRefs = new Set<string>();
+  // Sanitized node names exactly as sent, accumulated across steps: a step's context carries only
+  // the nodes that changed, but a plan may target one sent earlier. Never the raw DOM name.
+  private readonly sentNodeNames = new Map<string, string>();
+  private readonly maxSteps: number;
 
   constructor(private readonly deps: SessionDeps) {
     this.now = deps.now ?? (() => Date.now());
+    this.maxSteps = (deps.budgetLimits ?? DEFAULT_BUDGETS).stepsPerTask;
     this.budgets = new BudgetTracker(deps.budgetLimits ?? DEFAULT_BUDGETS, this.now);
     this.policy = deps.policy ?? defaultPolicy;
     this.digestGuard = deps.perception?.digestGuard ?? new GeometryDigestGuard();
@@ -218,6 +233,10 @@ export class Session {
     this.deps.onEvent({ type: 'state', state: this.controller.getState() });
   }
 
+  private emitStage(stage: StageName, stepIndex: number): void {
+    this.deps.onEvent({ type: 'stage', stage, stepIndex, maxSteps: this.maxSteps, at: this.now() });
+  }
+
   private stop(reason: BudgetReasonCode): void {
     this.controller.send({ type: 'stop' });
     this.vault.clear();
@@ -264,6 +283,7 @@ export class Session {
       const timings: StepStageTimings = { observe: 0, perceive: 0, sanitize: 0, guard: 0, server: 0, validate: 0, act: 0 };
 
       let t = this.now();
+      this.emitStage('observe', stepIndex);
       this.controller.send({ type: 'observed' });
       const graphMessage = await this.requestGraph();
       timings.observe = this.now() - t;
@@ -296,6 +316,7 @@ export class Session {
       const imagePathDisabled = graphMessage.hostileDynamic || this.deps.ablation === 'dom_only';
 
       t = this.now();
+      this.emitStage('perceive', stepIndex);
       const viewport = { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio, scrollY: window.scrollY, docH: document.documentElement.scrollHeight };
       const perceptionResult = this.deps.perception && !imagePathDisabled
         ? await runPerceptionStep(graphMessage.nodes, {
@@ -327,6 +348,7 @@ export class Session {
         : null;
       this.controller.send({ type: 'perceived' });
       timings.perceive = this.now() - t;
+      this.emitStage('sanitize', stepIndex);
 
       // T-6.8: NER (profile L, real now) needs an async model call in the perception worker
       // (WebGPU-only) — `buildSanitizedContext` itself must stay synchronous (40+ existing unit
@@ -394,6 +416,8 @@ export class Session {
         nerMatchesByKey,
       });
 
+      for (const n of context.nodes) this.sentNodeNames.set(n.id, n.name);
+
       // T-4.16/T-4.17: attach the composed image only once the final fused `redactions` are known
       // — the compositor draws exactly those boxes, never a pre-fusion guess (attach-image.ts's
       // doc comment on why this is a separate step from buildSanitizedContext).
@@ -429,6 +453,7 @@ export class Session {
       timings.sanitize = this.now() - t;
 
       t = this.now();
+      this.emitStage('guard', stepIndex);
       let guarded: GuardedPayload;
       try {
         guarded = await guard(context, this.policy, this.vault, { imageRescan: imageRescanDeps, canaries: this.deps.canaries });
@@ -473,6 +498,7 @@ export class Session {
       t = this.now();
       this.controller.send({ type: 'sent' });
       this.emitState();
+      this.emitStage('server', stepIndex);
       const serverCallBreach = this.budgets.recordServerCall();
       if (serverCallBreach) return this.stop(serverCallBreach);
       const signal = this.controller.beginServerCall();
@@ -488,6 +514,7 @@ export class Session {
       timings.server = this.now() - t;
 
       t = this.now();
+      this.emitStage('validate', stepIndex);
       // T-6.13: was unconditionally `new Map()` — `checkHardDenials`'s own `CAPTCHA_SOLVE` guard
       // (validator.ts) could structurally never fire, for any entity, regardless of whether the
       // step loop's own proactive CAPTCHA stop above ever applied. Built from THIS step's own
@@ -516,7 +543,9 @@ export class Session {
       this.controller.send({ type: 'validated' });
       timings.validate = this.now() - t;
 
+      this.deps.onEvent({ type: 'plan', stepIndex, actions: plannedActionViews(validated.plan, (id) => this.sentNodeNames.get(id)) });
       t = this.now();
+      this.emitStage('act', stepIndex);
       const outcome = await this.actOnPlan(validated.plan);
       timings.act = this.now() - t;
 

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SanitizedContext } from '@aegis/protocol';
 import type { SessionEvent, StepRecord } from '../../src/host/session';
-import { initialModel, isTaskLive, panelReducer, PINNED_CARDS, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
+import { initialModel, isTaskLive, panelReducer, PINNED_CARDS, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
 
 function payload(stepId = 's-1'): SanitizedContext {
   return {
@@ -242,5 +242,102 @@ describe('isTaskLive — Stop must be offered for the whole task', () => {
   });
   it('is not live when idle, done, errored or lacking permission', () => {
     for (const state of ['idle', 'done', 'error', 'no-permission'] as const) expect(isTaskLive(state)).toBe(false);
+  });
+});
+
+describe('live step (U4)', () => {
+  const stage = (stageName: string, stepIndex: number, at: number): PanelAction => session({ type: 'stage', stage: stageName as never, stepIndex, maxSteps: 30, at });
+  const stepRecord = (stepIndex: number, outcome: StepRecord['outcome'] = 'acted'): StepRecord => ({
+    stepIndex,
+    stepId: `s-${stepIndex}`,
+    stageTimings: { observe: 6, perceive: 14, sanitize: 3, guard: 2, server: 690, validate: 4, act: 9 },
+    actionsPlanned: 1,
+    outcome,
+  });
+
+  it('the first stage event starts a live step with the budget and that stage current', () => {
+    const next = run(initialModel(), stage('observe', 1, 1000));
+    expect(next.live).toMatchObject({ stepIndex: 1, maxSteps: 30, stage: 'observe', outcome: null, totalMs: null, actions: [] });
+    expect(next.live?.stages.observe).toEqual({ startedAt: 1000 });
+  });
+
+  it('the next stage closes the previous one, using the timestamp difference', () => {
+    const next = run(initialModel(), stage('observe', 1, 1000), stage('perceive', 1, 1006), stage('sanitize', 1, 1020));
+    expect(next.live?.stages.observe?.durationMs).toBe(6);
+    expect(next.live?.stages.perceive?.durationMs).toBe(14);
+    expect(next.live?.stages.sanitize).toEqual({ startedAt: 1020 }); // still running: no duration yet
+    expect(next.live?.stage).toBe('sanitize');
+  });
+
+  it('a plan attaches to the matching step', () => {
+    const actions = [{ op: 'click', targetName: 'Sign in', refs: [] }];
+    const next = run(initialModel(), stage('observe', 1, 0), session({ type: 'plan', stepIndex: 1, actions }));
+    expect(next.live?.actions).toEqual(actions);
+  });
+
+  it('a plan for a step that is not being tracked is ignored (same object, no re-render)', () => {
+    const before = initialModel();
+    expect(run(before, session({ type: 'plan', stepIndex: 1, actions: [] }))).toBe(before);
+    const tracking = run(initialModel(), stage('observe', 2, 0));
+    expect(run(tracking, session({ type: 'plan', stepIndex: 1, actions: [] }))).toBe(tracking);
+  });
+
+  it("a step's own timings replace the timestamp-derived ones and set the outcome and total", () => {
+    const next = run(
+      initialModel(),
+      stage('observe', 1, 0), stage('perceive', 1, 99), stage('sanitize', 1, 100), stage('guard', 1, 101), stage('server', 1, 102), stage('validate', 1, 103), stage('act', 1, 104),
+      session({ type: 'step', step: stepRecord(1) }),
+    );
+    expect(next.live?.stage).toBeNull();
+    expect(next.live?.stages.observe?.durationMs).toBe(6); // authoritative, not 99
+    expect(next.live?.stages.server?.durationMs).toBe(690);
+    expect(next.live?.totalMs).toBe(6 + 14 + 3 + 2 + 690 + 4 + 9);
+    expect(next.live?.outcome).toBe('acted');
+  });
+
+  it('a step that ended early leaves its later stages absent (shown as not run), not zeroed', () => {
+    const next = run(initialModel(), stage('observe', 1, 0), stage('perceive', 1, 5), stage('sanitize', 1, 6), stage('guard', 1, 7), stage('server', 1, 8), stage('validate', 1, 9), session({ type: 'step', step: stepRecord(1, 'validation_failed') }));
+    expect(next.live?.stages.act).toBeUndefined();
+    expect(next.live?.outcome).toBe('validation_failed');
+  });
+
+  it('the next step replaces the finished one', () => {
+    const next = run(initialModel(), stage('observe', 1, 0), session({ type: 'step', step: stepRecord(1) }), stage('observe', 2, 5000));
+    expect(next.live).toMatchObject({ stepIndex: 2, stage: 'observe', outcome: null, actions: [] });
+  });
+
+  it('a step record for an untracked step leaves live alone (no stage events were seen)', () => {
+    expect(run(initialModel(), session({ type: 'step', step: stepRecord(1) })).live).toBeNull();
+  });
+
+  it('a new task clears the live step', () => {
+    expect(run(initialModel(), stage('observe', 1, 0), { type: 'task_started' }).live).toBeNull();
+  });
+});
+
+describe('selectFlowCard — a decision card does not hide the step it pauses (U4)', () => {
+  const live = run(initialModel(), session({ type: 'stage', stage: 'act', stepIndex: 1, maxSteps: 30, at: 0 }), { type: 'state_set', state: 'running' });
+
+  it('with a confirmation open and a live step, the flow slot keeps the step card', () => {
+    const confirming = run(live, session({ type: 'confirmation_required', risk: 'high', description: 'x' }));
+    expect(selectStatusCard(confirming)).toBe('confirmation');
+    expect(selectFlowCard(confirming)).toBe('running');
+  });
+
+  it('with a question open and a live step, the step card stays', () => {
+    expect(selectFlowCard(run(live, session({ type: 'ask_user', question: 'q' })))).toBe('running');
+  });
+
+  it('with a confirmation but no live step, the flow slot is empty', () => {
+    expect(selectFlowCard(run(initialModel(), session({ type: 'confirmation_required', risk: 'high', description: 'x' })))).toBeNull();
+  });
+
+  it('a guard block never keeps a step card (the task has stopped)', () => {
+    expect(selectFlowCard(run(live, session({ type: 'guard_blocked', rule: 'R' }), session({ type: 'stopped', reason: 'BLOCKED' })))).toBeNull();
+  });
+
+  it('non-pinned cards flow exactly as before', () => {
+    expect(selectFlowCard(live)).toBe('running');
+    expect(selectFlowCard(initialModel())).toBe('idle');
   });
 });

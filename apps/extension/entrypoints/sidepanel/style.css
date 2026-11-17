@@ -815,3 +815,82 @@ textarea {
 .a-footer__sep {
   opacity: 0.6;
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Step card (UI_DESIGN §7.4) and shared helpers
+ * --------------------------------------------------------------------------------------------- */
+
+/* Screen-reader-only text (state words next to the stage glyphs). */
+.a-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.a-step__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.a-step__elapsed {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.a-stages {
+  list-style: none;
+  margin: var(--sp-2) 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 2px var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.a-stage {
+  white-space: nowrap;
+}
+.a-stage__glyph {
+  display: inline-block;
+  width: 1.2em;
+}
+.a-stage__time {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.a-stage--done .a-stage__glyph {
+  color: var(--ok);
+}
+.a-stage--current {
+  color: var(--accent);
+  font-weight: 600;
+}
+.a-stage--waiting .a-stage__glyph {
+  color: var(--warn);
+}
+.a-stage--pending {
+  color: var(--text-muted);
+}
+.a-step__actions {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) 0 0;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 4px;
+}
+.a-step__action {
+  overflow-wrap: anywhere;
+}
+.a-step__outcome {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}

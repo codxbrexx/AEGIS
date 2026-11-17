@@ -424,3 +424,150 @@ describe('Session — CAPTCHA detection (T-6.13, FR-8/NG-8)', () => {
     expect(events.some((e) => e.type === 'stopped' && e.reason === 'CAPTCHA_DETECTED')).toBe(false);
   });
 });
+
+// phase_ui_panel.md U4 — the live step card is fed by `stage` and `plan` events. These tests pin
+// down what the card is allowed to rely on: real stage boundaries in order, a plan that carries
+// only sanitized names and placeholder refs, and no vault value in ANY event.
+describe('Session — stage and plan events (U4)', () => {
+  const STAGES = ['observe', 'perceive', 'sanitize', 'guard', 'server', 'validate', 'act'];
+  const stageEvents = (events: SessionEvent[]) => events.filter((e): e is Extract<SessionEvent, { type: 'stage' }> => e.type === 'stage');
+
+  it('emits the seven stages in pipeline order for a step, stamped with the step index and budget', async () => {
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+    await session.start('log in');
+
+    const stages = stageEvents(events);
+    expect(stages.map((e) => e.stage)).toEqual(STAGES);
+    expect(stages.every((e) => e.stepIndex === 1)).toBe(true);
+    expect(stages.every((e) => e.maxSteps === 30)).toBe(true);
+  });
+
+  it('timestamps never go backwards, so a stage duration is never negative', async () => {
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+    await session.start('log in');
+    const at = stageEvents(events).map((e) => e.at);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('the server stage begins after the guard stage and before the network call returns', async () => {
+    let eventsAtCall = 0;
+    // eslint-disable-next-line prefer-const
+    let captured!: SessionEvent[];
+    const sendToGateway = vi.fn().mockImplementation(async () => {
+      eventsAtCall = captured.filter((e) => e.type === 'stage').length;
+      return { step_id: 's-1', actions: [{ op: 'done' }] };
+    });
+    const built = buildSession(sendToGateway, graphResponder);
+    captured = built.events;
+    await built.session.start('log in');
+    // observe, perceive, sanitize, guard, server have all started by the time the gateway is called.
+    expect(eventsAtCall).toBe(5);
+  });
+
+  it('each step restarts the stage sequence with its own index', async () => {
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'click', node: 'n-1' }] })
+      .mockResolvedValueOnce({ step_id: 's-2', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+    await session.start('click sign in');
+    const stages = stageEvents(events);
+    expect(stages.filter((e) => e.stepIndex === 1).map((e) => e.stage)).toEqual(STAGES);
+    expect(stages.filter((e) => e.stepIndex === 2).map((e) => e.stage)).toEqual(STAGES);
+  });
+
+  it('emits the plan after validation and before the act stage, with the sanitized target name', async () => {
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'click', node: 'n-1' }] })
+      .mockResolvedValueOnce({ step_id: 's-2', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+    await session.start('click sign in');
+
+    const planIndex = events.findIndex((e) => e.type === 'plan');
+    const actIndex = events.findIndex((e) => e.type === 'stage' && e.stage === 'act');
+    expect(planIndex).toBeGreaterThan(events.findIndex((e) => e.type === 'stage' && e.stage === 'validate'));
+    expect(planIndex).toBeLessThan(actIndex);
+    expect(events[planIndex]).toEqual({ type: 'plan', stepIndex: 1, actions: [{ op: 'click', targetName: 'Sign in', refs: [] }] });
+  });
+
+  it('a plan targeting a node sent in an EARLIER step still shows its sanitized name', async () => {
+    // Step 2's graph is a delta that no longer contains n-1, but the plan still clicks it.
+    let extracts = 0;
+    const respond = (sent: unknown, emit: (m: unknown) => void) => {
+      const msg = sent as { type: string; actionId?: string };
+      if (msg.type === 'extract') {
+        extracts += 1;
+        emit({ type: 'graph', frame: 'f-0', nodes: extracts === 1 ? [NODE] : [], removed: [], textRuns: [], privacyEpoch: 0, reason: 'initial', hostileDynamic: false });
+      }
+      if (msg.type === 'dispatch-action') {
+        emit({ type: 'action-result', actionId: msg.actionId, ok: true });
+        emit({ type: 'settled', actionId: msg.actionId });
+      }
+    };
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'click', node: 'n-1' }] })
+      .mockResolvedValueOnce({ step_id: 's-2', actions: [{ op: 'click', node: 'n-1' }] })
+      .mockResolvedValueOnce({ step_id: 's-3', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, respond);
+    await session.start('click sign in');
+    const plans = events.filter((e): e is Extract<SessionEvent, { type: 'plan' }> => e.type === 'plan');
+    expect(plans.slice(0, 2).map((p) => p.actions[0])).toEqual([
+      { op: 'click', targetName: 'Sign in', refs: [] },
+      { op: 'click', targetName: 'Sign in', refs: [] }, // step 2's graph delta had no nodes at all
+    ]);
+  });
+
+  it('a rejected plan emits no plan event, and the step ends as validation_failed', async () => {
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'not-a-real-op' }] })
+      .mockResolvedValueOnce({ step_id: 's-2', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, graphResponder);
+    await session.start('log in');
+    const plans = events.filter((e) => e.type === 'plan') as Extract<SessionEvent, { type: 'plan' }>[];
+    expect(plans.map((p) => p.stepIndex)).toEqual([2]); // only the valid second plan
+    expect(events.some((e) => e.type === 'step' && e.step.outcome === 'validation_failed')).toBe(true);
+    // The rejected step never reached validate-complete/act.
+    expect(stageEvents(events).filter((e) => e.stepIndex === 1).map((e) => e.stage)).toEqual(['observe', 'perceive', 'sanitize', 'guard', 'server', 'validate']);
+  });
+
+  it('PRIVACY: no real value appears in any event, and a type-with-ref plan carries the ref but not the value', async () => {
+    // eslint-disable-next-line prefer-const
+    let session!: Session;
+    let call = 0;
+    const sendToGateway = vi.fn().mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        const value = session.getLedger().latest()!.payload.nodes[0]!.value as { kind: string; ref?: string };
+        return { step_id: 's-1', actions: [{ op: 'type', node: 'n-2', ref: value.ref }] };
+      }
+      return { step_id: 's-2', actions: [{ op: 'done' }] };
+    });
+    const built = buildSession(sendToGateway, emailGraphResponder);
+    session = built.session;
+    await session.start('report contact info');
+
+    const serialised = JSON.stringify(built.events);
+    expect(serialised).not.toContain('user@example.com');
+    const plan = built.events.find((e): e is Extract<SessionEvent, { type: 'plan' }> => e.type === 'plan')!;
+    expect(plan.actions[0]?.op).toBe('type');
+    expect(plan.actions[0]?.refs[0]).toMatch(/^⟪EMAIL#\d+⟫$/);
+    expect(plan.actions[0]?.targetName).toBe('Contact email');
+  });
+
+  it('PRIVACY: a literal `type` text from the server is not carried into the plan view', async () => {
+    const sendToGateway = vi
+      .fn()
+      .mockResolvedValueOnce({ step_id: 's-1', actions: [{ op: 'type', node: 'n-2', text: 'SECRET-LITERAL-FROM-MODEL' }] })
+      .mockResolvedValueOnce({ step_id: 's-2', actions: [{ op: 'done' }] });
+    const { session, events } = buildSession(sendToGateway, emailGraphResponder);
+    await session.start('x');
+    const plan = events.find((e): e is Extract<SessionEvent, { type: 'plan' }> => e.type === 'plan');
+    expect(plan).toBeDefined();
+    expect(JSON.stringify(plan)).not.toContain('SECRET-LITERAL-FROM-MODEL');
+  });
+});

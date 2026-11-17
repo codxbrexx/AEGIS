@@ -4,15 +4,16 @@
 // with the page. Both slots compute the same selection, so there is a single source of truth and
 // a card can never appear in both places.
 //
-// The running / loading / done / error / permission cards are deliberately plain for now: they keep
-// today's wording and are replaced by U4's StepCard, U8's LoadingCard and U6's Permission / Error /
-// Done cards.
+// The loading / done / error / permission cards are deliberately plain for now: they keep today's
+// wording and are replaced by U8's LoadingCard and U6's Permission / Error / Done cards. The running
+// card is U4's StepCard.
 
 import { ConfirmAction } from './ConfirmAction';
 import { GuardBlockCard } from './GuardBlockCard';
 import { panelStateLabel } from './PanelStates';
 import { Card } from './primitives/Card';
-import { PINNED_CARDS, selectStatusCard, type PanelModel } from './store';
+import { StepCard } from './StepCard';
+import { PINNED_CARDS, selectFlowCard, selectStatusCard, type PanelModel } from './store';
 
 export interface StatusZoneProps {
   model: PanelModel;
@@ -22,9 +23,21 @@ export interface StatusZoneProps {
   onGuardStop: () => void;
 }
 
+/** Plain label card for states whose real card does not exist yet (loading: U8) or has no data yet
+ * (running before the first stage event). */
+function PlainStateCard({ state }: { state: 'loading' | 'running' }) {
+  return (
+    <Card role="status">
+      <p class="a-card__title">{panelStateLabel(state)}</p>
+    </Card>
+  );
+}
+
 export function StatusZone({ model, slot, onConfirmDecision, onGuardRetry, onGuardStop }: StatusZoneProps) {
-  const kind = selectStatusCard(model);
-  if (PINNED_CARDS.has(kind) !== (slot === 'pinned')) return null;
+  // Pinned slot: the decision card itself. Flow slot: everything else, plus the step card kept
+  // underneath a decision card that is pausing it (see `selectFlowCard`).
+  const kind = slot === 'pinned' ? selectStatusCard(model) : selectFlowCard(model);
+  if (kind === null || PINNED_CARDS.has(kind) !== (slot === 'pinned')) return null;
 
   switch (kind) {
     case 'guard-block':
@@ -58,13 +71,11 @@ export function StatusZone({ model, slot, onConfirmDecision, onGuardRetry, onGua
         </Card>
       );
 
-    case 'loading':
     case 'running':
-      return (
-        <Card role="status">
-          <p class="a-card__title">{panelStateLabel(model.panelState === 'loading' ? 'loading' : 'running')}</p>
-        </Card>
-      );
+      return model.live ? <StepCard live={model.live} waiting={model.panelState === 'awaiting-confirmation'} /> : <PlainStateCard state="running" />;
+
+    case 'loading':
+      return <PlainStateCard state="loading" />;
 
     case 'done':
       return (

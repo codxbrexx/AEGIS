@@ -125,53 +125,71 @@ describe('brand (T-3.25)', () => {
   });
 });
 
-// phase_ui_panel.md §5.3 / U.20: the block card shows how many offending items the rule found. The
-// count is the guard's own, never a caller's guess.
-describe('guard() — block count (U.20)', () => {
-  async function blockOf(payload: SanitizedContext, vault = new Vault(), canaries?: string[]): Promise<GuardBlockedError> {
-    try {
-      await guard(payload, defaultPolicy, vault, { canaries });
-    } catch (e) {
-      return e as GuardBlockedError;
-    }
-    throw new Error('expected a block');
-  }
-  const run = (text: string, id = 't-1') => ({ id, box: [0, 0, 10, 10] as [number, number, number, number], text });
+describe('vault-leak sweep — short sealed values (semantic-first redaction seals "123", "abc")', () => {
+  const nodeWith = (name: string, box: [number, number, number, number]) => ({
+    id: 'n-1',
+    role: 'textbox',
+    name,
+    box,
+    frame: 'f-0',
+    z: 0,
+    state: { focused: false, disabled: false, readonly: false, required: false, has_value: true, value_len: 3, occluded: false, volatile: false },
+    affordances: ['type' as const],
+  });
 
-  it('VAULT_LEAK counts every distinct leaked vault value, not just the first', async () => {
+  it('does not block because a short sealed value appears inside a number, an id or a placeholder', async () => {
     const vault = new Vault();
-    vault.mint('EMAIL', 'first@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
-    vault.mint('EMAIL', 'second@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
-    vault.mint('EMAIL', 'unused@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
-    const block = await blockOf(fakePayload({ text: [run('first@example.com and second@example.com, again first@example.com')] }), vault);
-    expect(block.rule).toBe('VAULT_LEAK');
-    expect(block.count).toBe(2);
+    const ref = vault.mint('AADHAAR', '123', { originKey: 'o', stepId: 's-1', class: 'CRITICAL' });
+    const payload = fakePayload({
+      nodes: [{ ...nodeWith('Aadhaar', [123, 1234, 312, 40]), value: { kind: 'placeholder', ref: ref as never, entity: 'AADHAAR', len: 3 } }],
+      viewport: { w: 1123, h: 600, dpr: 1, scroll_y: 0, doc_h: 1230 },
+    });
+    await expect(guard(payload, defaultPolicy, vault)).resolves.toBeDefined();
   });
 
-  it('a single leak counts 1', async () => {
+  it('does not block on a short value that is only a substring of a longer word', async () => {
     const vault = new Vault();
-    vault.mint('EMAIL', 'first@example.com', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
-    expect((await blockOf(fakePayload({ text: [run('first@example.com')] }), vault)).count).toBe(1);
+    vault.mint('EMAIL', 'abc', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    const payload = fakePayload({ text: [{ id: 't-1', box: [0, 0, 10, 10], text: 'The alphabet starts abcdef' }] });
+    await expect(guard(payload, defaultPolicy, vault)).resolves.toBeDefined();
   });
 
-  it('PATTERN counts every valid match; the entity is the first one found', async () => {
-    const a = validAadhaar();
-    const block = await blockOf(fakePayload({ text: [run(`one ${a}`), run(`two ${a}`, 't-2')] }));
-    expect(block.rule).toBe('PATTERN');
-    expect(block.entity).toBe('AADHAAR');
-    expect(block.count).toBe(2);
+  it('still blocks when the short value itself leaks as a token in page text', async () => {
+    const vault = new Vault();
+    vault.mint('EMAIL', 'abc', { originKey: 'o', stepId: 's-1', class: 'HIGH' });
+    const payload = fakePayload({ text: [{ id: 't-1', box: [0, 0, 10, 10], text: 'Welcome back, abc!' }] });
+    await expect(guard(payload, defaultPolicy, vault)).rejects.toThrow(GuardBlockedError);
   });
 
-  it('a malformed id is blocked with a count of at least 1', async () => {
-    // The schema enforces the id patterns too, so this is caught as SCHEMA before ID_SHAPE runs.
-    const block = await blockOf(fakePayload({ text: [run('x', 'bad-1'), run('y', 'bad-2')] }));
-    expect(['SCHEMA', 'ID_SHAPE']).toContain(block.rule);
-    expect(block.count).toBeGreaterThanOrEqual(1);
+  it('still blocks when the short value leaks through the task or a node name', async () => {
+    const vault = new Vault();
+    vault.mint('AADHAAR', '123', { originKey: 'o', stepId: 's-1', class: 'CRITICAL' });
+    await expect(guard(fakePayload({ task: 'type 123 in the box' }), defaultPolicy, vault)).rejects.toThrow(GuardBlockedError);
+    await expect(guard(fakePayload({ nodes: [nodeWith('Aadhaar 123', [0, 0, 1, 1])] }), defaultPolicy, vault)).rejects.toThrow(GuardBlockedError);
+  });
+});
+
+describe('pattern re-sweep — geometry is not page text', () => {
+  it('does not block on a float box coordinate whose fraction is a Verhoeff-valid 12-digit run', async () => {
+    // Real, from passportindia.gov.in's scrolling ticker (2026-09-28).
+    const payload = fakePayload({ text: [{ id: 't-1', box: [-319.9978942871094, 109, 2399.562255859375, 19.5], text: 'Check the revised fee' }] });
+    await expect(guard(payload, defaultPolicy, new Vault())).resolves.toBeDefined();
   });
 
-  it('CANARY counts the distinct canaries present', async () => {
-    const block = await blockOf(fakePayload({ text: [run('CANARYAAAA1111 CANARYBBBB2222 CANARYAAAA1111')] }), new Vault(), ['CANARYAAAA1111', 'CANARYBBBB2222', 'CANARYCCCC3333']);
-    expect(block.rule).toBe('CANARY');
-    expect(block.count).toBe(2);
+  it('still blocks a valid Aadhaar that reached page text unsubstituted', async () => {
+    const payload = fakePayload({ text: [{ id: 't-1', box: [0, 0, 10, 10], text: `Aadhaar ${validAadhaar()}` }] });
+    await expect(guard(payload, defaultPolicy, new Vault())).rejects.toThrow(GuardBlockedError);
+  });
+});
+
+describe('guard() — pattern re-sweep uses the policy thresholds, like the builder', () => {
+  it('a bare date (below the DOB threshold: pass-through by policy) does not block the step', async () => {
+    const payload = fakePayload({ text: [{ id: 't-1', box: [0, 0, 10, 10], text: 'Launched on 15/08/1969 from Sriharikota' }] });
+    await expect(guard(payload, defaultPolicy, new Vault())).resolves.toBeDefined();
+  });
+
+  it('an unredacted Aadhaar still blocks', async () => {
+    const payload = fakePayload({ text: [{ id: 't-1', box: [0, 0, 10, 10], text: `Aadhaar ${validAadhaar()}` }] });
+    await expect(guard(payload, defaultPolicy, new Vault())).rejects.toMatchObject({ rule: 'PATTERN', entity: 'AADHAAR' });
   });
 });

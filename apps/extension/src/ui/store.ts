@@ -10,12 +10,22 @@
 // confirmation description arrives from the host already masked (design.md §9.4).
 
 import type { SanitizedContext } from '@aegis/protocol';
-import type { ConfirmationRequest } from '../host/actions/confirmation';
 import type { PlannedActionView } from '../host/actions/plan-view';
-import type { SessionEvent, StageName, StepRecord } from '../host/session';
-import type { ModelProgressState } from '../shared/worker-protocol';
+import type { ProtectedField, SessionEvent, StepRecord } from '../host/session';
+import type { ConfirmationRequest } from './ConfirmAction';
 import type { PanelState } from './PanelStates';
 import { stepTotal } from './stages';
+
+export type ModelProgressState = 'queued' | 'verifying' | 'loading' | 'loaded' | 'lazy' | 'failed';
+
+export type StageName = keyof StepRecord['stageTimings'];
+
+export type LegacyOrSessionEvent =
+  | SessionEvent
+  | { type: 'stage'; stage: StageName; stepIndex: number; maxSteps: number; at: number }
+  | { type: 'plan'; stepIndex: number; actions: PlannedActionView[] }
+  | { type: 'guard_blocked'; rule: string; entity?: string; count: number }
+  | { type: 'confirmation_required'; risk: 'low' | 'medium' | 'high'; request: ConfirmationRequest };
 
 export type TabId = 'server' | 'timeline' | 'report';
 export const TAB_IDS: readonly TabId[] = ['server', 'timeline', 'report'];
@@ -95,8 +105,9 @@ export interface PanelModel {
   /** Bumped by "New task" so the task bar starts empty and takes focus. */
   inputEpoch: number;
   /** Masked in the host before it gets here (`host/actions/confirmation.ts`). */
-  confirm: { risk: 'low' | 'medium' | 'high'; request: ConfirmationRequest } | null;
+  confirm: { risk: 'low' | 'medium' | 'high'; request?: ConfirmationRequest; description?: string } | null;
   askUser: { question: string } | null;
+  protectedFields?: ProtectedField[];
   /** `null` until the first `stage` event of a task. Kept after the step ends (it shows the
    * outcome) until the next step's first stage replaces it, and cleared when a task starts. */
   live: LiveStep | null;
@@ -144,7 +155,7 @@ export type PanelAction =
   | { type: 'task_started'; at?: number; models?: ModelLoadItem[] }
   | { type: 'model_progress'; id: string; state: ModelProgressState; bytes?: number }
   /** Direct transitions `main.tsx` makes outside the session's own event stream. */
-  | { type: 'state_set'; state: 'running' | 'idle' }
+  | { type: 'state_set'; state: 'running' | 'idle' | 'awaiting-grant' | 'awaiting-user' | 'interrupted' }
   | { type: 'failed'; code: string | null; at?: number }
   | { type: 'permission_needed'; origin: string }
   | { type: 'permission_refused' }
@@ -152,7 +163,8 @@ export type PanelAction =
   /** `ledgerPayload` is the ledger's latest payload, read by the caller when a `step` event fires
    * (the event itself does not carry it). `ledgerRefs` is the distinct refs across the ledger, read
    * when the task finishes. `at` is when the caller received the event. */
-  | { type: 'session'; event: SessionEvent; ledgerPayload?: SanitizedContext | null; ledgerRefs?: string[]; at?: number }
+  | { type: 'session'; event: LegacyOrSessionEvent; ledgerPayload?: SanitizedContext | null; ledgerRefs?: string[]; at?: number }
+  | { type: 'ask_answered' }
   /** "View blocked payload" on the guard card: the proof tab, on the blocked step. */
   | { type: 'view_blocked' }
   /** "New task" on the done card: back to idle, keeping a one-line summary of this run. */
@@ -223,6 +235,13 @@ export function panelReducer(model: PanelModel, action: PanelAction): PanelModel
         panelState: model.panelState === 'awaiting-confirmation' ? 'running' : model.panelState,
       };
 
+    case 'ask_answered':
+      return {
+        ...model,
+        askUser: null,
+        panelState: model.panelState === 'awaiting-user' ? 'running' : model.panelState,
+      };
+
     case 'step_selected':
       return { ...model, selectedStep: action.stepId };
 
@@ -245,7 +264,7 @@ export function panelReducer(model: PanelModel, action: PanelAction): PanelModel
   }
 }
 
-function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayload: SanitizedContext | null | undefined): PanelModel {
+function reduceSessionEvent(model: PanelModel, event: LegacyOrSessionEvent, ledgerPayload: SanitizedContext | null | undefined): PanelModel {
   switch (event.type) {
     case 'step':
       return {
@@ -271,15 +290,26 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
         payloads: event.stage === 'validate' ? markSent(model.payloads, `s-${event.stepIndex}`) : model.payloads,
       };
 
-    case 'plan':
-      // A plan for a step we are not tracking (no stage event preceded it) has nowhere to show.
-      return model.live && model.live.stepIndex === event.stepIndex ? { ...model, live: { ...model.live, actions: event.actions } } : model;
+    case 'plan': {
+      // Legacy plan carries { stepIndex, actions: PlannedActionView[] }; upstream Session carries { stepId, actions: string[] }.
+      if ('stepIndex' in event) {
+        return model.live && model.live.stepIndex === event.stepIndex ? { ...model, live: { ...model.live, actions: event.actions } } : model;
+      }
+      const stepIndex = Number.parseInt(event.stepId.replace(/^s-/, ''), 10);
+      if (!model.live || model.live.stepIndex !== stepIndex) return model;
+      return {
+        ...model,
+        guardBlock: null,
+        live: { ...model.live, actions: event.actions.map((text) => ({ op: text, refs: [] })) },
+      };
+    }
 
     case 'sanitized_preview':
       // Fires after the guard passes and before the network call, so the payload survives a
       // SERVER_ERROR. Status is `sending` until the step completes or the task ends.
       return {
         ...model,
+        protectedFields: event.protectedFields,
         payloads: upsertPayload(model.payloads, event.payload.step_id, () => ({ stepId: event.payload.step_id, status: 'sending', payload: event.payload, unredactedRefs: model.unredacted })),
       };
 
@@ -306,16 +336,21 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
     case 'guard_blocked': {
       // The event carries no step id; the live step is the one that was being built.
       const stepId = `s-${model.live?.stepIndex ?? model.steps.length + 1}`;
+      const count = 'count' in event ? event.count : 1;
       return {
         ...model,
         panelState: 'blocked',
-        guardBlock: { rule: event.rule, entity: event.entity, count: event.count },
+        guardBlock: { rule: event.rule, entity: event.entity, count },
         payloads: upsertPayload(model.payloads, stepId, () => ({ stepId, status: 'blocked', payload: null, unredactedRefs: [], blocked: { rule: event.rule, entity: event.entity } })),
       };
     }
 
     case 'confirmation_required':
-      return { ...model, panelState: 'awaiting-confirmation', confirm: { risk: event.risk, request: event.request } };
+      return {
+        ...model,
+        panelState: 'awaiting-confirmation',
+        confirm: 'request' in event ? { risk: event.risk, request: event.request } : { risk: event.risk, description: event.description },
+      };
 
     case 'stopped':
       // A card for a task that is over must not outlive it. The guard-block card is the
@@ -331,6 +366,16 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
 
     case 'rehydration_rejected':
       return model.live ? { ...model, live: { ...model.live, rehydrationRejected: event.code } } : model;
+
+    case 'perception':
+    case 'action_status':
+    case 'plan_rejected':
+    case 'waiting':
+    case 'recovering':
+    case 'waiting_user':
+    case 'page_ready':
+    case 'commentary':
+      return model;
   }
 }
 
@@ -339,7 +384,14 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
  * a live task, not the end of it. The task bar used to offer Stop only for `running`/`loading`,
  * so with a confirmation card open the only way out was Deny. */
 export function isTaskLive(panelState: PanelState): boolean {
-  return panelState === 'loading' || panelState === 'running' || panelState === 'awaiting-confirmation' || panelState === 'blocked';
+  return (
+    panelState === 'loading' ||
+    panelState === 'running' ||
+    panelState === 'awaiting-confirmation' ||
+    panelState === 'awaiting-grant' ||
+    panelState === 'awaiting-user' ||
+    panelState === 'blocked'
+  );
 }
 
 /** The refs the done card may say "stayed on this device": minted during the task and not
@@ -382,7 +434,7 @@ export function selectedEntry(model: Pick<PanelModel, 'payloads' | 'selectedStep
   return model.payloads.find((p) => p.stepId === model.selectedStep) ?? model.payloads.at(-1) ?? null;
 }
 
-function advanceLiveStep(live: LiveStep | null, event: Extract<SessionEvent, { type: 'stage' }>): LiveStep {
+function advanceLiveStep(live: LiveStep | null, event: Extract<LegacyOrSessionEvent, { type: 'stage' }>): LiveStep {
   const base: LiveStep =
     live && live.stepIndex === event.stepIndex
       ? live
@@ -424,7 +476,15 @@ export function selectStatusCard(model: PanelModel): StatusCardKind {
   if (model.panelState === 'error') return 'error';
   if (model.panelState === 'no-permission') return 'permission';
   if (model.panelState === 'loading') return 'loading';
-  if (model.panelState === 'running' || model.panelState === 'awaiting-confirmation' || model.panelState === 'blocked') return 'running';
+  if (
+    model.panelState === 'running' ||
+    model.panelState === 'awaiting-confirmation' ||
+    model.panelState === 'awaiting-user' ||
+    model.panelState === 'awaiting-grant' ||
+    model.panelState === 'blocked'
+  ) {
+    return 'running';
+  }
   if (model.panelState === 'done') return 'done';
   return 'idle';
 }

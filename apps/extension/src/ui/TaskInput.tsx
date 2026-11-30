@@ -10,18 +10,29 @@ export interface TaskInputProps {
   running: boolean;
   disabled?: boolean;
   initialValue?: string;
+  value?: string;
+  onValueChange?: (text: string) => void;
   onStart: (task: string) => void;
   onStop: () => void;
 }
 
-export function TaskInput({ running, disabled, initialValue = '', onStart, onStop }: TaskInputProps) {
-  const [task, setTask] = useState(initialValue);
+export function TaskInput({ running, disabled, initialValue = '', value, onValueChange, onStart, onStop }: TaskInputProps) {
+  const [internalTask, setInternalTask] = useState(initialValue);
+  const task = value ?? internalTask;
   const [stopping, setStopping] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  function updateTask(next: string): void {
+    if (value === undefined) setInternalTask(next);
+    onValueChange?.(next);
+  }
+
   // Sync when the caller injects a pre-filled prompt (quick-start chips or AskUser reply).
   useEffect(() => {
-    if (initialValue) setTask(initialValue);
+    if (initialValue) {
+      setInternalTask(initialValue);
+      onValueChange?.(initialValue);
+    }
   }, [initialValue]);
 
   // Reset stopping state as soon as the task stops running.
@@ -55,7 +66,7 @@ export function TaskInput({ running, disabled, initialValue = '', onStart, onSto
           value={task}
           disabled={running || disabled}
           placeholder="e.g. log in and submit the form"
-          onInput={(e) => setTask((e.target as HTMLInputElement).value)}
+          onInput={(e) => updateTask((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();

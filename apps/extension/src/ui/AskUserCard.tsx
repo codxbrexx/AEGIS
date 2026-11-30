@@ -10,16 +10,22 @@ import { Card } from './primitives/Card';
 
 export interface AskUserCardProps {
   question: string;
+  onAnswer?: (answer: string | null) => void;
   onReplyWithTask?: (answer: string) => void;
 }
 
-export function AskUserCard({ question, onReplyWithTask }: AskUserCardProps) {
+export function AskUserCard({ question, onAnswer, onReplyWithTask }: AskUserCardProps) {
   const [answer, setAnswer] = useState('');
 
   function submit(): void {
     const trimmed = answer.trim();
-    if (!trimmed || !onReplyWithTask) return;
-    onReplyWithTask(trimmed);
+    if (!trimmed) return;
+    if (onAnswer) {
+      onAnswer(trimmed);
+      setAnswer('');
+      return;
+    }
+    onReplyWithTask?.(trimmed);
   }
 
   return (
@@ -29,7 +35,7 @@ export function AskUserCard({ question, onReplyWithTask }: AskUserCardProps) {
         AEGIS needs an answer
       </p>
       <p class="a-card__body">{question}</p>
-      {onReplyWithTask ? (
+      {onAnswer || onReplyWithTask ? (
         <div class="a-ask__reply">
           <input
             type="text"
@@ -46,8 +52,13 @@ export function AskUserCard({ question, onReplyWithTask }: AskUserCardProps) {
             }}
           />
           <Button variant="primary" disabled={answer.trim().length === 0} onClick={submit}>
-            Answer &amp; run
+            {onAnswer ? 'Answer' : 'Answer & run'}
           </Button>
+          {onAnswer && (
+            <Button variant="secondary" onClick={() => onAnswer(null)}>
+              Cancel
+            </Button>
+          )}
         </div>
       ) : (
         <p class="a-text-xs a-text-muted">Answer by editing the task and running again.</p>

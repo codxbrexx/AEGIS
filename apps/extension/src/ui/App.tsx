@@ -9,10 +9,17 @@
 //   Footer (sticky)
 
 import { useEffect, useRef, useState } from 'preact/hooks';
+import type { KeyCheck } from '../host/egress/model-client';
+import type { ProviderId } from '../host/egress/providers';
+import type { GrantExplanation } from '../shared/invocation';
 import type { HealthState } from './useHealth';
 import type { MemoryReading } from './memory';
+import { ApiKeyCard } from './ApiKeyCard';
 import { Footer } from './Footer';
+import { GrantRequest } from './GrantRequest';
 import { Header } from './Header';
+import { Button } from './primitives/Button';
+import { Card } from './primitives/Card';
 import { StatusZone, type StatusActions } from './StatusZone';
 import { StepTimeline } from './StepTimeline';
 import { TaskInput } from './TaskInput';
@@ -24,11 +31,30 @@ import { isTaskLive, selectedEntry, TAB_IDS, type PanelModel, type TabId } from 
 export interface AppProps extends StatusActions {
   model: PanelModel;
   health: HealthState;
+  providerBadge?: string | null;
   backend: 'webgpu' | 'wasm' | null;
   modelsLoadedMB: number | null;
   memory: MemoryReading | null;
   showRawPayload: boolean;
   toastMessage?: string | null;
+  draftTask?: string;
+  onDraftChange?: (text: string) => void;
+  needsKey?: boolean;
+  keyCard?: {
+    provider: ProviderId;
+    savedKey: string;
+    visible: boolean;
+    onProviderChange: (provider: ProviderId) => void;
+    onSave: (key: string) => void;
+    onRemove: () => void;
+    onTest: (key: string) => Promise<KeyCheck>;
+  };
+  resumableTask?: { task: string; stepsCount: number } | null;
+  onResumeTask?: () => void;
+  onDismissResumable?: () => void;
+  grantRequest?: { explanation: GrantExplanation; onAllowAllSites: () => void; onStop: () => void } | null;
+  userWait?: string | null;
+  errorDetail?: string | null;
   onStart: (task: string) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -111,31 +137,48 @@ export function App(props: AppProps) {
       props.onViewBlocked();
       setTimeout(() => tabpanelRef.current?.focus(), 0);
     },
-    onSelectPrompt: (prompt) => setDraftTask(prompt),
+    onSelectPrompt: (prompt) => {
+      setDraftTask(prompt);
+      props.onDraftChange?.(prompt);
+    },
     onReplyWithTask: (answer) => {
       setDraftTask(answer);
+      props.onDraftChange?.(answer);
       props.onStop();
     },
   };
   const tabs: TabItem[] = TAB_IDS.map((id) => ({ id, label: TAB_LABELS[id], badge: id === 'report' && model.reportUnseen }));
+  const live = isTaskLive(model.panelState);
 
   return (
     <div class="a-panel">
-      <Header health={props.health} backend={props.backend} onOpenSettings={props.onOpenSettings} />
+      <Header health={props.health} providerBadge={props.providerBadge} backend={props.backend} onOpenSettings={props.onOpenSettings} />
 
       <div class="a-sticky-top" ref={stickyRef}>
         {/* Keyed by the epoch so "New task" gives an empty, focused task bar. */}
         <TaskInput
           key={model.inputEpoch}
-          running={isTaskLive(model.panelState)}
+          running={live}
+          disabled={props.needsKey}
           initialValue={draftTask}
+          value={props.draftTask}
+          onValueChange={props.onDraftChange}
           onStart={(task) => {
             setDraftTask('');
             props.onStart(task);
           }}
           onStop={props.onStop}
         />
-        <StatusZone model={model} slot="pinned" actions={actions} />
+        {props.grantRequest && (
+          <GrantRequest explanation={props.grantRequest.explanation} onAllowAllSites={props.grantRequest.onAllowAllSites} onStop={props.grantRequest.onStop} />
+        )}
+        {props.userWait && (
+          <Card tone="warn" role="status" data-testid="user-wait">
+            <p class="a-card__title">Paused</p>
+            <p class="a-card__body a-text-sm">{props.userWait}</p>
+          </Card>
+        )}
+        <StatusZone model={model} slot="pinned" actions={actions} errorDetail={props.errorDetail} />
       </div>
 
       <div class="a-panel__body a-scroll">
@@ -147,7 +190,33 @@ export function App(props: AppProps) {
         <div class="a-sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </div>
-        <StatusZone model={model} slot="flow" actions={actions} />
+        {props.keyCard?.visible && (
+          <ApiKeyCard
+            provider={props.keyCard.provider}
+            onProviderChange={props.keyCard.onProviderChange}
+            savedKey={props.keyCard.savedKey}
+            onSave={props.keyCard.onSave}
+            onRemove={props.keyCard.onRemove}
+            onTest={props.keyCard.onTest}
+          />
+        )}
+        {props.resumableTask && !live && (
+          <Card tone="warn" role="status" data-testid="task-interrupted">
+            <p class="a-card__title">Task interrupted</p>
+            <p class="a-card__body a-text-sm">
+              The AEGIS panel was closed while this task was running ({props.resumableTask.stepsCount} steps). Resume continues it from where it left off.
+            </p>
+            <div class="a-card__actions">
+              <Button variant="primary" onClick={props.onResumeTask} disabled={props.needsKey}>
+                Resume
+              </Button>
+              <Button variant="secondary" onClick={props.onDismissResumable}>
+                Dismiss
+              </Button>
+            </div>
+          </Card>
+        )}
+        <StatusZone model={model} slot="flow" actions={actions} errorDetail={props.errorDetail} />
 
         <Tabs items={tabs} activeId={model.activeTab} onChange={(id) => props.onSelectTab(id as TabId)} />
         <div class="a-tabpanel" ref={tabpanelRef} role="tabpanel" id={`tabpanel-${model.activeTab}`} aria-labelledby={`tab-${model.activeTab}`} tabIndex={0}>

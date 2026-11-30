@@ -15,7 +15,7 @@ import { SealedText } from './primitives/SealedText';
 export interface UnredactPanelProps {
   redactions: SanitizedContext['redactions'];
   /** Refs already un-redacted this session. */
-  unredacted: readonly string[];
+  unredacted?: readonly string[];
   onUnredact(ref: string, reason: string): void;
 }
 
@@ -27,7 +27,7 @@ function distinctResolvableRefs(redactions: SanitizedContext['redactions']): str
   return [...seen];
 }
 
-export function UnredactPanel({ redactions, unredacted, onUnredact }: UnredactPanelProps) {
+export function UnredactPanel({ redactions, unredacted = [], onUnredact }: UnredactPanelProps) {
   const refs = distinctResolvableRefs(redactions);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);

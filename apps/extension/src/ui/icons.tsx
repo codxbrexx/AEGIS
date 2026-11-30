@@ -6,16 +6,17 @@ import type { ComponentChildren, JSX } from 'preact';
 
 export interface IconProps extends Omit<JSX.SVGAttributes<SVGSVGElement>, 'size'> {
   size?: number;
+  color?: string;
 }
 
-function IconBase({ size = 16, children, ...rest }: IconProps & { children: ComponentChildren }) {
+function IconBase({ size = 16, color, children, ...rest }: IconProps & { children: ComponentChildren }) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke="currentColor"
+      stroke={color ?? 'currentColor'}
       stroke-width={1.75}
       stroke-linecap="round"
       stroke-linejoin="round"
@@ -197,6 +198,41 @@ export function MoonIcon(props: IconProps) {
   return (
     <IconBase {...props}>
       <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+    </IconBase>
+  );
+}
+
+// Aliases matching upstream RunLogView / TaskProgress / PrivacyCard / Notice icon imports
+export const IconCheck = CheckIcon;
+export const IconX = CrossIcon;
+export const IconAlert = WarningIcon;
+export const IconClock = ClockIcon;
+export const IconShield = ShieldIcon;
+export const IconGear = GearIcon;
+export const IconChevron = (props: IconProps) => <ChevronIcon pointing="right" {...props} />;
+
+export function IconMinus(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M5 12h14" />
+    </IconBase>
+  );
+}
+
+export function IconInfo(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </IconBase>
+  );
+}
+
+export function IconSpinner({ class: cls, ...rest }: IconProps) {
+  return (
+    <IconBase class={cls ? `ag-spin ${cls}` : 'ag-spin'} {...rest}>
+      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
     </IconBase>
   );
 }

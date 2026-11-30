@@ -12,7 +12,6 @@
 //  - It decides exactly once: a timeout landing in the same tick as a click cannot answer twice.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ConfirmationReason, ConfirmationRequest } from '../host/actions/confirmation';
 import { tokenizePlaceholders } from './format';
 import { WarningIcon } from './icons';
 import { Button } from './primitives/Button';
@@ -20,11 +19,31 @@ import { Card } from './primitives/Card';
 import { SealedChip } from './primitives/SealedChip';
 import { SealedText } from './primitives/SealedText';
 
+export type ConfirmationReason =
+  | 'submit_on_auth_or_payment_form'
+  | 'banking_page'
+  | 'rehydrate_critical'
+  | 'rehydrate_confirm'
+  | 'high_risk_verb'
+  | 'navigate_other_origin'
+  | 'download'
+  | 'click_point'
+  | 'model_hint';
+
+export interface ConfirmationRequest {
+  op: 'click' | 'type' | 'select' | 'scroll' | 'click_point';
+  targetName?: string;
+  reasons: ConfirmationReason[];
+  values: { ref: string; entity: string; masked: string }[];
+  outlined?: boolean;
+}
+
 export const CONFIRM_TIMEOUT_MS = 60_000;
 
 export interface ConfirmActionProps {
   risk: 'low' | 'medium' | 'high';
-  request: ConfirmationRequest;
+  request?: ConfirmationRequest;
+  description?: string;
   onDecide: (allowed: boolean) => void;
 }
 
@@ -68,7 +87,7 @@ function ValueChip({ placeholder }: { placeholder: string }) {
   return token?.kind === 'chip' ? <SealedChip entity={token.entity} index={token.index} /> : <code>{placeholder}</code>;
 }
 
-export function ConfirmAction({ risk, request, onDecide }: ConfirmActionProps) {
+export function ConfirmAction({ risk, request, description, onDecide }: ConfirmActionProps) {
   const [msLeft, setMsLeft] = useState(CONFIRM_TIMEOUT_MS);
   // On the actions row: `Card` is a function component and does not pass a ref through.
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -108,9 +127,9 @@ export function ConfirmAction({ risk, request, onDecide }: ConfirmActionProps) {
     }
   };
 
-  const { verb, target } = actionLine(request);
+  const parsed = request ? actionLine(request) : null;
   const seconds = Math.ceil(msLeft / 1000);
-  const reasons = request.reasons.map((r) => REASON_TEXT[r]);
+  const reasons = request ? request.reasons.map((r) => REASON_TEXT[r]) : [];
 
   return (
     <Card tone="warn" role="alertdialog" aria-labelledby="a-confirm-title" aria-describedby="a-confirm-action" class="a-confirm" onKeyDown={onKeyDown}>
@@ -121,15 +140,21 @@ export function ConfirmAction({ risk, request, onDecide }: ConfirmActionProps) {
       <p class="a-confirm__risk">{[RISK_TEXT[risk], ...reasons].join(' · ')}</p>
 
       <p class="a-confirm__action" id="a-confirm-action">
-        {verb}
-        {target && (
+        {parsed ? (
           <>
-            {' '}“<SealedText text={target} />”
+            {parsed.verb}
+            {parsed.target && (
+              <>
+                {' '}“<SealedText text={parsed.target} />”
+              </>
+            )}
           </>
+        ) : (
+          <SealedText text={description ?? 'Confirm this action before continuing.'} />
         )}
       </p>
 
-      {request.values.length > 0 && (
+      {request && request.values.length > 0 && (
         <ul class="a-confirm__values" aria-label="Values it uses">
           {request.values.map((v) => (
             <li key={v.ref} class="a-confirm__value">
@@ -142,7 +167,7 @@ export function ConfirmAction({ risk, request, onDecide }: ConfirmActionProps) {
         </ul>
       )}
 
-      {request.outlined && <p class="a-card__body a-text-sm">It is outlined on the page.</p>}
+      {request?.outlined && <p class="a-card__body a-text-sm">It is outlined on the page.</p>}
 
       <div class="a-card__actions" ref={actionsRef}>
         <Button variant="secondary" data-deny onClick={() => decide(false)}>

@@ -7,9 +7,11 @@ import { useEffect, useState } from 'preact/hooks';
 import { defaultPolicy } from '@aegis/policy';
 import type { EntityType } from '@aegis/recognizers';
 import type { GatewayHealth } from '../host/egress/gateway-client';
-import type { AlwaysRedactMap, BackendPref, NerProfile, Settings as SettingsValue, ThemePref } from '../host/settings/store';
+import type { KeyCheck } from '../host/egress/model-client';
+import { PROVIDERS, PROVIDER_IDS, type ProviderId } from '../host/egress/providers';
+import { cleanApiKey, looksLikeApiKey, type AlwaysRedactMap, type BackendPref, type NerProfile, type Settings as SettingsValue, type ThemePref } from '../host/settings/store';
 import { SENSITIVITY_ORDER, type SensitivityClass } from './format';
-import { ChevronIcon, ChipIcon, EyeIcon, EyeOffIcon, LockIcon, SearchIcon, ServerIcon, SunIcon } from './icons';
+import { ChevronIcon, ChipIcon, EyeIcon, EyeOffIcon, LockIcon, SearchIcon, ServerIcon, ShieldIcon, SunIcon } from './icons';
 import { Button } from './primitives/Button';
 import { IconButton } from './primitives/IconButton';
 import { StatusDot, type StatusTone } from './primitives/StatusDot';
@@ -19,6 +21,10 @@ export interface SettingsProps {
   value: SettingsValue;
   entityTypes: readonly EntityType[];
   taskRunning?: boolean;
+  release?: boolean;
+  onSaveKey?: (provider: ProviderId, key: string, model?: string) => void;
+  onTestKey?: (provider: ProviderId, key: string) => Promise<KeyCheck>;
+  onProviderChange?: (provider: ProviderId) => void;
   onTestConnection?: (serverUrl: string, accessToken: string) => Promise<GatewayHealth>;
   onSave(next: SettingsValue): void;
   onClose(): void;
@@ -41,6 +47,10 @@ function isValidUrl(raw: string): boolean {
 
 function areSettingsEqual(a: SettingsValue, b: SettingsValue): boolean {
   if (
+    a.provider !== b.provider ||
+    (a.models[a.provider] ?? '') !== (b.models[b.provider] ?? '') ||
+    a.modelUrl !== b.modelUrl ||
+    a.modelName !== b.modelName ||
     a.serverUrl !== b.serverUrl ||
     a.accessToken !== b.accessToken ||
     a.backend !== b.backend ||
@@ -59,13 +69,26 @@ function areSettingsEqual(a: SettingsValue, b: SettingsValue): boolean {
   return keysA.every((k) => b.alwaysRedact[k as EntityType] === true);
 }
 
-export function Settings({ value, entityTypes, taskRunning = false, onTestConnection, onSave, onClose }: SettingsProps) {
+type KeyStatus = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok'; note?: string } | { kind: 'warn'; text: string } | { kind: 'bad'; text: string };
+
+function maskedKey(key: string): string {
+  return key.length > 8 ? `${key.slice(0, 4)}…${key.slice(-4)}` : '••••';
+}
+
+export function Settings({ value, entityTypes, taskRunning = false, release = false, onSaveKey, onTestKey, onProviderChange, onTestConnection, onSave, onClose }: SettingsProps) {
   const [draft, setDraft] = useState<SettingsValue>(value);
   const [showToken, setShowToken] = useState(false);
+  const [keyDraft, setKeyDraft] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<KeyStatus>({ kind: 'idle' });
   const [urlError, setUrlError] = useState<string | null>(null);
   const [testState, setTestState] = useState<'idle' | 'testing' | GatewayHealth>('idle');
   const [entityQuery, setEntityQuery] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const preset = PROVIDERS[draft.provider];
+  const providerName = preset.label.replace(/ \(.*\)$/, '');
+  const savedApiKey = draft.apiKeys[draft.provider] ?? '';
 
   const dirty = !areSettingsEqual(draft, value);
   const overrideCount = Object.values(draft.alwaysRedact).filter(Boolean).length;
@@ -130,11 +153,58 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
   }
 
   function handleSave(): void {
-    if (!isValidUrl(draft.serverUrl)) {
+    if (!release && draft.serverUrl.trim() && !isValidUrl(draft.serverUrl)) {
+      setUrlError('Enter a valid http:// or https:// URL.');
+      return;
+    }
+    if (!release && !draft.serverUrl.trim()) {
       setUrlError('Enter a valid http:// or https:// URL.');
       return;
     }
     onSave({ ...draft, serverUrl: draft.serverUrl.trim() });
+  }
+
+  async function saveProviderKey(): Promise<void> {
+    const cleaned = cleanApiKey(keyDraft);
+    if (!looksLikeApiKey(cleaned)) {
+      setKeyStatus({ kind: 'bad', text: `That does not look like an API key. Copy the whole key from ${providerName}.` });
+      return;
+    }
+    let pickedModel: string | undefined;
+    if (onTestKey) {
+      setKeyStatus({ kind: 'testing' });
+      const check = await onTestKey(draft.provider, cleaned);
+      if (!check.ok && check.reason === 'invalid_key') {
+        setKeyStatus({ kind: 'bad', text: `${providerName} rejected this key. Check that you copied all of it.` });
+        return;
+      }
+      pickedModel = check.ok ? check.model : undefined;
+      setKeyDraft('');
+      setShowApiKey(false);
+      if (!check.ok) setKeyStatus({ kind: 'warn', text: `Key saved, but ${providerName} could not be reached right now.` });
+      else if (!check.visionModelListed) setKeyStatus({ kind: 'warn', text: `Key saved, but none of AEGIS's vision models is available on this account.` });
+      else setKeyStatus({ kind: 'ok', note: check.model ? `Model: ${preset.models.find((m) => m.id === check.model)?.label ?? check.model}` : undefined });
+    } else {
+      setKeyDraft('');
+      setShowApiKey(false);
+      setKeyStatus({ kind: 'ok' });
+    }
+    setDraft((prev) => ({
+      ...prev,
+      apiKeys: { ...prev.apiKeys, [prev.provider]: cleaned },
+      models: pickedModel ? { ...prev.models, [prev.provider]: pickedModel } : prev.models,
+    }));
+    onSaveKey?.(draft.provider, cleaned, pickedModel);
+  }
+
+  function removeProviderKey(): void {
+    setDraft((prev) => {
+      const apiKeys = { ...prev.apiKeys };
+      delete apiKeys[prev.provider];
+      return { ...prev, apiKeys };
+    });
+    setKeyStatus({ kind: 'idle' });
+    onSaveKey?.(draft.provider, '');
   }
 
   const query = entityQuery.trim().toLowerCase();
@@ -181,66 +251,201 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
         <section class="a-settings__group">
           <div class="a-settings__group-head">
             <h4 class="a-settings__group-title">
-              <ServerIcon size={14} />
-              <span>Connection</span>
+              <ShieldIcon size={14} />
+              <span>Model &amp; API key</span>
             </h4>
-            {testState !== 'idle' && testState !== 'testing' && (
-              <span class={`a-pill a-pill--${HEALTH_TEST_VIEW[testState].tone}`}>
-                <StatusDot tone={HEALTH_TEST_VIEW[testState].tone}>{HEALTH_TEST_VIEW[testState].text}</StatusDot>
-              </span>
-            )}
+            <span class={`a-pill ${savedApiKey ? 'a-pill--ok' : 'a-pill--muted'}`}>
+              <StatusDot tone={savedApiKey ? 'ok' : 'muted'}>{savedApiKey ? `Saved (${maskedKey(savedApiKey)})` : 'No key saved'}</StatusDot>
+            </span>
           </div>
 
           <div class="a-field a-field--stack">
-            <label class="a-field__label" for="settings-server-url">
-              Server URL
+            <label class="a-field__label" for="settings-provider">
+              Provider
+            </label>
+            <select
+              id="settings-provider"
+              value={draft.provider}
+              class="a-select"
+              onChange={(e) => {
+                const nextProvider = (e.target as HTMLSelectElement).value as ProviderId;
+                set('provider', nextProvider);
+                setKeyDraft('');
+                setKeyStatus({ kind: 'idle' });
+                onProviderChange?.(nextProvider);
+              }}
+            >
+              {PROVIDER_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {PROVIDERS[id].label}
+                </option>
+              ))}
+            </select>
+            <span class="a-field__hint">
+              Your key stays in extension storage and goes only to {providerName}.{' '}
+              <a href={preset.keysUrl} target="_blank" rel="noreferrer">
+                Get a free {providerName} key
+              </a>
+            </span>
+          </div>
+
+          <div class="a-field a-field--stack">
+            <label class="a-field__label" for="settings-api-key">
+              {providerName} API key
             </label>
             <div class="a-field__inline">
-              <input
-                id="settings-server-url"
-                type="url"
-                value={draft.serverUrl}
-                onInput={(e) => {
-                  setUrlError(null);
-                  setTestState('idle');
-                  set('serverUrl', (e.target as HTMLInputElement).value);
-                }}
-                onBlur={() => {
-                  if (!isValidUrl(draft.serverUrl)) setUrlError('Enter a valid http:// or https:// URL.');
-                }}
-                class="a-input a-input--mono"
-              />
-              {onTestConnection && (
-                <Button variant="secondary" onClick={runConnectionTest} disabled={testState === 'testing'}>
-                  {testState === 'testing' ? 'Testing…' : 'Test'}
+              <div class="a-token-wrap" style={{ flex: 1, minWidth: 0 }}>
+                <input
+                  id="settings-api-key"
+                  type={showApiKey ? 'text' : 'password'}
+                  value={keyDraft}
+                  placeholder={savedApiKey ? `Saved ${maskedKey(savedApiKey)} — paste new key to replace` : `Paste your ${providerName} API key`}
+                  onInput={(e) => {
+                    setKeyDraft((e.target as HTMLInputElement).value);
+                    setKeyStatus({ kind: 'idle' });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && keyDraft.trim()) {
+                      e.preventDefault();
+                      void saveProviderKey();
+                    }
+                  }}
+                  class="a-input a-input--mono a-token-wrap__input"
+                />
+                <IconButton
+                  class="a-token-wrap__toggle"
+                  icon={showApiKey ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+                  label={showApiKey ? 'Hide API key' : 'Show API key'}
+                  aria-pressed={showApiKey}
+                  onClick={() => setShowApiKey((v) => !v)}
+                />
+              </div>
+              <Button variant="secondary" disabled={!keyDraft.trim() || keyStatus.kind === 'testing'} onClick={() => void saveProviderKey()}>
+                {keyStatus.kind === 'testing' ? 'Testing…' : 'Save key'}
+              </Button>
+              {savedApiKey && (
+                <Button variant="ghost" onClick={removeProviderKey}>
+                  Remove
                 </Button>
               )}
             </div>
-            {urlError && <span class="a-field__hint a-text-danger">{urlError}</span>}
+            {keyStatus.kind === 'bad' && <span class="a-field__hint a-text-danger">{keyStatus.text}</span>}
+            {keyStatus.kind === 'warn' && <span class="a-field__hint">{keyStatus.text}</span>}
+            {keyStatus.kind === 'ok' && <span class="a-field__hint">Key verified and saved.{keyStatus.note ? ` ${keyStatus.note}` : ''}</span>}
           </div>
 
           <div class="a-field a-field--stack">
-            <label class="a-field__label" for="settings-access-token">
-              Access token
+            <label class="a-field__label" for="settings-model">
+              Model
             </label>
-            <div class="a-token-wrap">
-              <input
-                id="settings-access-token"
-                type={showToken ? 'text' : 'password'}
-                value={draft.accessToken}
-                onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
-                class="a-input a-input--mono a-token-wrap__input"
-              />
-              <IconButton
-                class="a-token-wrap__toggle"
-                icon={showToken ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
-                label={showToken ? 'Hide token' : 'Show token'}
-                aria-pressed={showToken}
-                onClick={() => setShowToken((v) => !v)}
-              />
-            </div>
+            <select
+              id="settings-model"
+              value={draft.models[draft.provider] ?? preset.models[0]!.id}
+              onChange={(e) => set('models', { ...draft.models, [draft.provider]: (e.target as HTMLSelectElement).value })}
+              class="a-select"
+            >
+              {preset.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
           </div>
         </section>
+
+        {!release && (
+          <section class="a-settings__group">
+            <div class="a-settings__group-head">
+              <h4 class="a-settings__group-title">
+                <ServerIcon size={14} />
+                <span>Connection</span>
+              </h4>
+              {testState !== 'idle' && testState !== 'testing' && HEALTH_TEST_VIEW[testState] && (
+                <span class={`a-pill a-pill--${HEALTH_TEST_VIEW[testState]!.tone}`}>
+                  <StatusDot tone={HEALTH_TEST_VIEW[testState]!.tone}>{HEALTH_TEST_VIEW[testState]!.text}</StatusDot>
+                </span>
+              )}
+            </div>
+
+            <div class="a-field a-field--stack">
+              <label class="a-field__label" for="settings-server-url">
+                Server URL
+              </label>
+              <div class="a-field__inline">
+                <input
+                  id="settings-server-url"
+                  type="url"
+                  value={draft.serverUrl}
+                  onInput={(e) => {
+                    setUrlError(null);
+                    setTestState('idle');
+                    set('serverUrl', (e.target as HTMLInputElement).value);
+                  }}
+                  onBlur={() => {
+                    if (!isValidUrl(draft.serverUrl)) setUrlError('Enter a valid http:// or https:// URL.');
+                  }}
+                  class="a-input a-input--mono"
+                />
+                {onTestConnection && (
+                  <Button variant="secondary" onClick={runConnectionTest} disabled={testState === 'testing'}>
+                    {testState === 'testing' ? 'Testing…' : 'Test'}
+                  </Button>
+                )}
+              </div>
+              {urlError && <span class="a-field__hint a-text-danger">{urlError}</span>}
+            </div>
+
+            <div class="a-field a-field--stack">
+              <label class="a-field__label" for="settings-access-token">
+                Access token
+              </label>
+              <div class="a-token-wrap">
+                <input
+                  id="settings-access-token"
+                  type={showToken ? 'text' : 'password'}
+                  value={draft.accessToken}
+                  onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
+                  class="a-input a-input--mono a-token-wrap__input"
+                />
+                <IconButton
+                  class="a-token-wrap__toggle"
+                  icon={showToken ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+                  label={showToken ? 'Hide token' : 'Show token'}
+                  aria-pressed={showToken}
+                  onClick={() => setShowToken((v) => !v)}
+                />
+              </div>
+            </div>
+
+            <div class="a-field a-field--stack">
+              <label class="a-field__label" for="settings-model-url">
+                Custom model URL (dev override)
+              </label>
+              <input
+                id="settings-model-url"
+                type="text"
+                value={draft.modelUrl}
+                placeholder="Empty = use selected provider"
+                onInput={(e) => set('modelUrl', (e.target as HTMLInputElement).value)}
+                class="a-input a-input--mono"
+              />
+            </div>
+
+            <div class="a-field a-field--stack">
+              <label class="a-field__label" for="settings-model-name">
+                Custom model name (dev override)
+              </label>
+              <input
+                id="settings-model-name"
+                type="text"
+                value={draft.modelName}
+                placeholder="Empty = use selected model"
+                onInput={(e) => set('modelName', (e.target as HTMLInputElement).value)}
+                class="a-input a-input--mono"
+              />
+            </div>
+          </section>
+        )}
 
         <section class="a-settings__group">
           <h4 class="a-settings__group-title">
@@ -266,23 +471,25 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             <span class="a-field__hint">Auto uses WebGPU when available.</span>
           </div>
 
-          <div class="a-field a-field--stack">
-            <label class="a-field__label">NER profile</label>
-            <div class="a-segmented" role="group" aria-label="NER profile">
-              {(['S', 'L'] as const satisfies readonly NerProfile[]).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  class={`a-segmented__btn${draft.nerProfile === opt ? ' a-segmented__btn--active' : ''}`}
-                  aria-pressed={draft.nerProfile === opt}
-                  onClick={() => set('nerProfile', opt)}
-                >
-                  {opt === 'S' ? 'S · Fast' : 'L · Full NER'}
-                </button>
-              ))}
+          {!release && (
+            <div class="a-field a-field--stack">
+              <label class="a-field__label">NER profile</label>
+              <div class="a-segmented" role="group" aria-label="NER profile">
+                {(['S', 'L'] as const satisfies readonly NerProfile[]).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    class={`a-segmented__btn${draft.nerProfile === opt ? ' a-segmented__btn--active' : ''}`}
+                    aria-pressed={draft.nerProfile === opt}
+                    onClick={() => set('nerProfile', opt)}
+                  >
+                    {opt === 'S' ? 'S · Fast' : 'L · Full NER'}
+                  </button>
+                ))}
+              </div>
+              <span class="a-field__hint">S: pattern recognisers only · L: adds on-device privacy-filter (~945 MB, WebGPU).</span>
             </div>
-            <span class="a-field__hint">S: pattern recognisers only · L: adds on-device privacy-filter (~945 MB, WebGPU).</span>
-          </div>
+          )}
         </section>
 
         <section class="a-settings__group">

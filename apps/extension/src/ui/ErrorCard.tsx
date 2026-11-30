@@ -79,6 +79,19 @@ export const ERROR_CATALOGUE: Readonly<Record<string, ErrorEntry>> = {
   CONTAINER_MISMATCH: TARGET_CHANGED,
   NODE_VOLATILE: TARGET_CHANGED,
   BLOCKED: { message: 'A step was blocked before sending. Nothing was sent to the server.', level: 'error' },
+  API_KEY_MISSING: { message: 'Add a free API key to start a task.', hint: 'Choose a model provider in Settings and save your key.', action: SETTINGS, level: 'error' },
+  API_KEY_REJECTED: { message: 'Your model provider refused the saved API key.', hint: 'Open Settings to verify or replace your key.', action: SETTINGS, level: 'error' },
+  DAILY_LIMIT_REACHED: { message: 'Today’s free requests on this provider are used up.', hint: 'Switch provider in Settings or run again tomorrow.', action: SETTINGS, level: 'error' },
+  UNSUPPORTED_PAGE: { message: 'AEGIS only runs on regular web pages (http or https).', level: 'error' },
+  PAGE_NOT_CONNECTED: { message: 'AEGIS could not connect to this page.', hint: 'Click the AEGIS toolbar icon on the page or reload it, then run again.', action: RUN_AGAIN, level: 'error' },
+  GATEWAY_REJECTED_TOKEN: { message: 'The gateway rejected the access token.', hint: 'Check Gateway token in Settings.', action: SETTINGS, level: 'error' },
+  PAGE_DISCONNECTED: { message: 'The connection to the page was closed while the task ran.', action: RUN_AGAIN, level: 'error' },
+  VISION_UNAVAILABLE: { message: 'Local vision screening could not capture or verify the page.', action: RUN_AGAIN, level: 'error' },
+  RECOVERY_EXHAUSTED,
+  USER_DECLINED: { message: 'You declined the action. The task stopped.', level: 'error', tone: 'neutral' },
+  NEEDS_USER: { message: 'The task stopped because it needs your input on the page.', action: RUN_AGAIN, level: 'error' },
+  MODEL_STOPPED: { message: 'The model stopped the task.', level: 'error' },
+  INTERNAL_ERROR: { message: 'Something unexpected went wrong inside the panel.', action: NEW_TASK, level: 'error' },
 };
 
 /** The content port dropped: the session named no cause [A]. */
@@ -103,16 +116,17 @@ export function errorEntry(code: string | null): ErrorEntry {
 
 export interface ErrorCardProps {
   code: string | null;
+  detail?: string | null;
   onAction: (kind: ErrorActionKind) => void;
 }
 
-export function ErrorCard({ code, onAction }: ErrorCardProps) {
+export function ErrorCard({ code, detail, onAction }: ErrorCardProps) {
   const entry = errorEntry(code);
   const neutral = entry.tone === 'neutral';
   return (
     <Card tone={neutral ? 'default' : 'danger'} role={neutral ? 'status' : 'alert'} class="a-error-card">
       <p class="a-card__title">{entry.message}</p>
-      {entry.hint && <p class="a-card__body a-text-sm">{entry.hint}</p>}
+      {(detail || entry.hint) && <p class="a-card__body a-text-sm">{detail ?? entry.hint}</p>}
       {code && (
         <p class="a-reason-code">
           Code <code>{code}</code>

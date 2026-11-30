@@ -14,6 +14,7 @@ import { Tooltip } from './primitives/Tooltip';
 export interface HeaderProps {
   health: HealthState;
   backend: 'webgpu' | 'wasm' | null;
+  providerBadge?: string | null;
   onOpenSettings: () => void;
 }
 
@@ -26,8 +27,8 @@ const HEALTH_VIEW: Record<HealthState, { tone: StatusTone; label: string }> = {
 
 const BACKEND_LABEL = { webgpu: 'WebGPU', wasm: 'WASM' } as const;
 
-export function Header({ health, backend, onOpenSettings }: HeaderProps) {
-  const view = HEALTH_VIEW[health];
+export function Header({ health, backend, providerBadge, onOpenSettings }: HeaderProps) {
+  const view = providerBadge ? { tone: 'ok' as const, label: providerBadge } : (HEALTH_VIEW[health] ?? HEALTH_VIEW.checking);
   return (
     <header class="a-header">
       <span class="a-header__brand">

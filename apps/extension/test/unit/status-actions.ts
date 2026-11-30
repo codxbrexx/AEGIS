@@ -1,6 +1,6 @@
 // Test helper: a StatusActions object whose every callback does nothing, for tests that only care
 // about what renders. Override the one you are checking.
-import type { ConfirmationRequest } from '../../src/host/actions/confirmation';
+import type { ConfirmationRequest } from '../../src/ui/ConfirmAction';
 import type { StatusActions } from '../../src/ui/StatusZone';
 
 export function noopStatusActions(over: Partial<StatusActions> = {}): StatusActions {

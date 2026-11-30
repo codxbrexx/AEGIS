@@ -32,6 +32,7 @@ export interface StatusActions {
   onExportLedger: () => void;
   onNewTask: () => void;
   onSelectPrompt?: (prompt: string) => void;
+  onAnswer?: (answer: string | null) => void;
   onReplyWithTask?: (answer: string) => void;
 }
 
@@ -39,6 +40,7 @@ export interface StatusZoneProps {
   model: PanelModel;
   slot: 'pinned' | 'flow';
   actions: StatusActions;
+  errorDetail?: string | null;
 }
 
 const EXAMPLE_PROMPTS = [
@@ -64,7 +66,7 @@ export function lastTaskLine(last: LastTask): string {
   return `Last task: ${parts.join(' · ')}`;
 }
 
-export function StatusZone({ model, slot, actions }: StatusZoneProps) {
+export function StatusZone({ model, slot, actions, errorDetail }: StatusZoneProps) {
   const kind = slot === 'pinned' ? selectStatusCard(model) : selectFlowCard(model);
   if (kind === null || PINNED_CARDS.has(kind) !== (slot === 'pinned')) return null;
 
@@ -82,10 +84,10 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
       );
 
     case 'confirmation':
-      return <ConfirmAction risk={model.confirm!.risk} request={model.confirm!.request} onDecide={actions.onConfirmDecision} />;
+      return <ConfirmAction risk={model.confirm!.risk} request={model.confirm!.request} description={model.confirm!.description} onDecide={actions.onConfirmDecision} />;
 
     case 'ask-user':
-      return <AskUserCard question={model.askUser!.question} onReplyWithTask={actions.onReplyWithTask} />;
+      return <AskUserCard question={model.askUser!.question} onAnswer={actions.onAnswer} onReplyWithTask={actions.onReplyWithTask} />;
 
     case 'error': {
       const onAction = (action: ErrorActionKind) => {
@@ -94,7 +96,7 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
         else if (action === 'reload') actions.onReloadPanel();
         else actions.onNewTask();
       };
-      return <ErrorCard code={model.errorCode} onAction={onAction} />;
+      return <ErrorCard code={model.errorCode} detail={errorDetail} onAction={onAction} />;
     }
 
     case 'permission':

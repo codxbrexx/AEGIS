@@ -16,13 +16,12 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import type { PlannedActionView } from '../host/actions/plan-view';
-import type { StageName } from '../host/session';
 import { ClockIcon } from './icons';
 import { formatDuration } from './format';
 import { Card } from './primitives/Card';
 import { SealedText } from './primitives/SealedText';
 import { STAGE_ORDER } from './stages';
-import type { LiveStep } from './store';
+import type { LiveStep, StageName } from './store';
 
 export interface StepCardProps {
   live: LiveStep;

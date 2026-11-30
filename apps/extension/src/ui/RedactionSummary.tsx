@@ -5,12 +5,22 @@
 // (CRITICAL, HIGH) or a ring (MEDIUM, LOW), UI_DESIGN §7.3.
 
 import type { SanitizedContext } from '@aegis/protocol';
+import type { ProtectedField } from '../host/session';
 import { channelOf, SENSITIVITY_ORDER } from './format';
 import { Chip, type ChipTone } from './primitives/Chip';
 import { Disclosure } from './primitives/Disclosure';
 
+export const SENT_AS: Record<ProtectedField['sent'], string> = {
+  empty: 'empty, masked in image',
+  placeholder: 'sent as placeholder',
+  presence: 'value never read',
+  text: 'SENT AS TEXT, masked in image',
+};
+
 export interface RedactionSummaryProps {
   redactions: SanitizedContext['redactions'];
+  coverage?: SanitizedContext['coverage'];
+  protectedFields?: readonly ProtectedField[];
 }
 
 const TONE: Record<string, ChipTone> = { CRITICAL: 'critical', HIGH: 'high', MEDIUM: 'medium', LOW: 'low' };

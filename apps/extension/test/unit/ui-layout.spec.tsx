@@ -6,9 +6,8 @@ import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, type AppProps } from '../../src/ui/App';
 import { StatusZone } from '../../src/ui/StatusZone';
-import { initialModel, panelReducer, type PanelAction, type PanelModel } from '../../src/ui/store';
+import { initialModel, panelReducer, type LegacyOrSessionEvent, type PanelAction, type PanelModel } from '../../src/ui/store';
 import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
-import type { SessionEvent } from '../../src/host/session';
 import { confirmRequest, noopStatusActions } from './status-actions';
 
 // Every mounted container is removed after each test: several tests mount more than once, and
@@ -30,7 +29,7 @@ function mount(vnode: preact.ComponentChild): HTMLDivElement {
 }
 
 const run = (model: PanelModel, ...actions: PanelAction[]) => actions.reduce(panelReducer, model);
-const session = (event: SessionEvent): PanelAction => ({ type: 'session', event });
+const session = (event: LegacyOrSessionEvent): PanelAction => ({ type: 'session', event });
 
 function props(model: PanelModel, overrides: Partial<AppProps> = {}): AppProps {
   return {

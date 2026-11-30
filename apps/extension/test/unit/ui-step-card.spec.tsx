@@ -5,8 +5,7 @@ import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, type AppProps } from '../../src/ui/App';
 import { StepCard } from '../../src/ui/StepCard';
-import { initialModel, panelReducer, type LiveStep, type PanelAction, type PanelModel } from '../../src/ui/store';
-import type { SessionEvent } from '../../src/host/session';
+import { initialModel, panelReducer, type LegacyOrSessionEvent, type LiveStep, type PanelAction, type PanelModel } from '../../src/ui/store';
 import { confirmRequest, noopStatusActions } from './status-actions';
 
 const mounted: HTMLDivElement[] = [];
@@ -188,7 +187,7 @@ describe('StepCard — outcome and accessibility', () => {
 });
 
 describe('StepCard inside the App (U4 wiring)', () => {
-  const session = (event: SessionEvent): PanelAction => ({ type: 'session', event });
+  const session = (event: LegacyOrSessionEvent): PanelAction => ({ type: 'session', event });
   const run = (model: PanelModel, ...actions: PanelAction[]) => actions.reduce(panelReducer, model);
   const props = (model: PanelModel): AppProps => ({
     model, health: 'ok', backend: null, modelsLoadedMB: null, memory: null, showRawPayload: true,

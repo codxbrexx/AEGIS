@@ -2,8 +2,8 @@
 // precedence case, and the default-tab rule. Pure functions: no jsdom needed.
 import { describe, expect, it } from 'vitest';
 import type { SanitizedContext } from '@aegis/protocol';
-import type { SessionEvent, StepRecord } from '../../src/host/session';
-import { distinctRefs, initialModel, isTaskLive, keptRefs, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type PanelAction, type PanelModel } from '../../src/ui/store';
+import type { StepRecord } from '../../src/host/session';
+import { distinctRefs, initialModel, isTaskLive, keptRefs, panelReducer, PINNED_CARDS, selectedEntry, selectFlowCard, selectStatusCard, type LegacyOrSessionEvent, type PanelAction, type PanelModel } from '../../src/ui/store';
 import { confirmRequest } from './status-actions';
 
 function payload(stepId = 's-1'): SanitizedContext {
@@ -31,7 +31,7 @@ function step(stepIndex = 1): StepRecord {
 function run(model: PanelModel, ...actions: PanelAction[]): PanelModel {
   return actions.reduce(panelReducer, model);
 }
-const session = (event: SessionEvent, ledgerPayload?: SanitizedContext | null): PanelAction => ({ type: 'session', event, ledgerPayload });
+const session = (event: LegacyOrSessionEvent, ledgerPayload?: SanitizedContext | null): PanelAction => ({ type: 'session', event, ledgerPayload });
 
 describe('panelReducer — one case per SessionEvent type', () => {
   it('step: appends the step and records its payload as sent, one entry per step in order', () => {

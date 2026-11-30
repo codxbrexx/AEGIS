@@ -6,8 +6,6 @@ import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../../src/host/settings/store';
-import { DebugOverlay, DEBUG_OVERLAY_HOST_TAG } from '../../src/content/overlay/debug-overlay';
-import { isHostToContentMessage } from '../../src/shared/messages';
 import { App, type AppProps } from '../../src/ui/App';
 import { AskUserCard } from '../../src/ui/AskUserCard';
 import { Footer } from '../../src/ui/Footer';
@@ -217,27 +215,6 @@ describe('Keyboard shortcuts & DebugOverlay (U10)', () => {
     expect(onSelectTab).toHaveBeenCalledWith('timeline');
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it('overlay-debug message passes validator and DebugOverlay mounts outside <body> in a closed root', () => {
-    const msg = {
-      type: 'overlay-debug',
-      boxes: [
-        { box: [10, 20, 100, 30], label: 'AADHAAR · CRITICAL', kind: 'redacted' },
-        { box: [50, 80, 60, 40], label: 'unanalysed', kind: 'unanalysed' },
-      ],
-    };
-    expect(isHostToContentMessage(msg)).toBe(true);
-
-    const overlay = new DebugOverlay(document);
-    overlay.show(msg.boxes as never);
-    const host = document.documentElement.querySelector(DEBUG_OVERLAY_HOST_TAG);
-    expect(host).not.toBeNull();
-    expect(host?.parentElement).toBe(document.documentElement);
-    expect(document.body.querySelector(DEBUG_OVERLAY_HOST_TAG)).toBeNull();
-    expect(host?.shadowRoot).toBeNull(); // closed shadow root
-    overlay.clear();
-    expect(document.documentElement.querySelector(DEBUG_OVERLAY_HOST_TAG)).toBeNull();
   });
 });
 

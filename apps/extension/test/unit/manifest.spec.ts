@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { verifyBuild } from '../../scripts/verify-release';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const FORBIDDEN = ['debugger', 'webRequest', 'history', 'cookies', 'clipboardRead'];
@@ -47,6 +48,24 @@ describe('built manifests (T-2.3 AC)', () => {
   }, 30_000);
 });
 
+describe('built Chrome manifest — screenshot capture permission (production vision path)', () => {
+  // `tabs.captureVisibleTab` rejects a per-origin host grant (reproduced in Chromium 153: "Either
+  // the '<all_urls>' or 'activeTab' permission is required"). Without `activeTab` the production
+  // build can never capture, and every step silently degrades to DOM-only.
+  it('declares activeTab and requires site access plus the model APIs (optional site access cannot capture)', () => {
+    const manifest = build('chrome');
+    expect(manifest.permissions as string[]).toContain('activeTab');
+    expect(manifest.host_permissions).toEqual(['<all_urls>', 'https://api.mistral.ai/*', 'https://generativelanguage.googleapis.com/*', 'https://api.groq.com/*', 'https://openrouter.ai/*']);
+    expect(manifest.optional_host_permissions).toBeUndefined();
+  }, 30_000);
+
+  // `activeTab` is granted only through `action.onClicked` (entrypoints/background.ts), which
+  // needs a declared `action` — without the key, `browser.action` does not exist at all.
+  it('declares an action, so the toolbar click can reach action.onClicked', () => {
+    expect(build('chrome').action).toEqual({ default_title: 'AEGIS' });
+  }, 30_000);
+});
+
 describe('built manifests — platform shim parity (design.md §14, T-6.1/T-6.2)', () => {
   it('the Firefox manifest carries browser_specific_settings.gecko.id', () => {
     const manifest = build('firefox');
@@ -75,5 +94,24 @@ describe('built manifests — platform shim parity (design.md §14, T-6.1/T-6.2)
     expect(chrome.cross_origin_opener_policy).toEqual({ value: 'same-origin' });
     expect(firefox.cross_origin_embedder_policy).toBeUndefined();
     expect(firefox.cross_origin_opener_policy).toBeUndefined();
+  }, 30_000);
+});
+
+describe('built release manifest — bring your own key', () => {
+  it('limits where extension pages may connect to the extension and the model API', () => {
+    const csp = (build('chrome').content_security_policy as { extension_pages: string }).extension_pages;
+    expect(csp).toContain("connect-src 'self' https://api.mistral.ai https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai");
+    expect(csp).not.toMatch(/localhost|127\.0\.0\.1|\*/);
+  }, 30_000);
+
+  it('ships icons at every store size, and a minimum Chrome version that has the side panel', () => {
+    const manifest = build('chrome');
+    expect(Object.keys(manifest.icons as object).sort()).toEqual(['128', '16', '32', '48', '96']);
+    expect(Number(manifest.minimum_chrome_version)).toBeGreaterThanOrEqual(116);
+  }, 30_000);
+
+  it('passes the release gate: pinned models intact, nothing else in models/, no development strings', () => {
+    build('chrome');
+    expect(verifyBuild(path.join(ROOT, '.output', 'chrome-mv3'))).toEqual([]);
   }, 30_000);
 });

@@ -3,8 +3,8 @@
 import { act } from 'preact/test-utils';
 import { render } from 'preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionStopReason } from '../../src/host/session';
-import { ensureHostPermission, requestHostPermission, type PermissionsApi } from '../../src/host/platform/capabilities';
+import type { StopReason } from '../../src/host/session';
+import { ensureHostPermission, type PermissionsApi } from '../../src/host/platform/capabilities';
 import { DoneCard } from '../../src/ui/DoneCard';
 import { downloadJson, ledgerFilename } from '../../src/ui/download';
 import { ERROR_CATALOGUE, ErrorCard, errorEntry } from '../../src/ui/ErrorCard';
@@ -41,11 +41,10 @@ const run = (model: PanelModel, ...actions: PanelAction[]) => actions.reduce(pan
 // new stop code without listing it here a compile error, so the catalogue cannot silently fall
 // behind the session.
 const STOP_REASONS = Object.keys({
-  STEPS_EXCEEDED: 1, SERVER_CALLS_EXCEEDED: 1, REPAIRS_EXCEEDED: 1, CAPTURES_EXCEEDED: 1, SETTLE_TIMEOUT: 1, SERVER_TIMEOUT: 1,
+  STEPS_EXCEEDED: 1, SERVER_CALLS_EXCEEDED: 1, SETTLE_TIMEOUT: 1, SERVER_TIMEOUT: 1,
   WALL_CLOCK_EXCEEDED: 1, BUDGET_EXHAUSTED: 1, HOSTILE_DYNAMIC: 1, CAPTCHA_DETECTED: 1, BLOCKED: 1, SERVER_ERROR: 1, CANCELLED: 1,
-  CONFIRM_DECLINED: 1, REF_UNKNOWN: 1, TYPE_MISMATCH: 1, ORIGIN_MISMATCH: 1, PRESENCE_ONLY: 1, NODE_UNRESOLVED: 1, FACET_ROLE: 1,
-  FACET_NAME: 1, HIT_TEST_FAILED: 1, DISABLED: 1, CONTAINER_MISMATCH: 1, LEASE_EXPIRED: 1, NODE_VOLATILE: 1,
-} satisfies Record<SessionStopReason, 1>);
+  PAGE_DISCONNECTED: 1, MODEL_STOPPED: 1, USER_DECLINED: 1, NEEDS_USER: 1, VISION_UNAVAILABLE: 1, RECOVERY_EXHAUSTED: 1,
+} satisfies Record<StopReason, 1>);
 
 // UI_DESIGN §12, row by row (the `*` families as one example each), with the action it names.
 const SPEC_ROWS: Array<[code: string, action: string | null]> = [
@@ -184,32 +183,14 @@ describe('permission card (U.18)', () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it('requestHostPermission asks synchronously, inside the click; ensureHostPermission does not', () => {
-    // Firefox only shows the prompt when request() runs inside the user-input handler. An awaited
-    // contains() first moves it out.
-    const perms = (): PermissionsApi & { requested: number } => {
-      const api = {
-        requested: 0,
-        contains: () => Promise.resolve(false),
-        request: () => {
-          api.requested += 1;
-          return Promise.resolve(true);
-        },
-      };
-      return api;
-    };
-    const direct = perms();
-    void requestHostPermission(direct, 'https://a.test');
-    expect(direct.requested).toBe(1);
-
-    const viaEnsure = perms();
-    void ensureHostPermission(viaEnsure, 'https://a.test');
-    expect(viaEnsure.requested).toBe(0); // not yet: it is behind an await
-  });
-
-  it('requests exactly the origin’s match pattern', async () => {
+  it('ensureHostPermission requests when not yet granted and skips request when already granted', async () => {
     const request = vi.fn().mockResolvedValue(true);
-    await requestHostPermission({ contains: vi.fn(), request }, 'https://a.test');
+    const already: PermissionsApi = { contains: () => Promise.resolve(true), request };
+    await expect(ensureHostPermission(already, 'https://a.test')).resolves.toBe('granted');
+    expect(request).not.toHaveBeenCalled();
+
+    const needed: PermissionsApi = { contains: () => Promise.resolve(false), request };
+    await expect(ensureHostPermission(needed, 'https://a.test')).resolves.toBe('requested-and-granted');
     expect(request).toHaveBeenCalledWith({ origins: ['https://a.test/*'] });
   });
 

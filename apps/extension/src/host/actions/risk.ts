@@ -40,40 +40,32 @@ export function classifyRisk(action: WireAction, signals: RiskSignals, modelHint
   if (signals.highRiskVerbInName) level = max(level, 'medium');
   if (signals.predictedCrossOriginNavigation) level = max(level, 'medium');
   if (signals.isDownloadLink) level = max(level, 'medium');
-  if (action.op === 'click_point') level = max(level, 'medium');
+  // click_point is not risky in itself (with ids drawn on the screenshot it is rare, and asking on
+  // every one stalled tasks); its label is checked like a button's name by the caller.
 
   if (modelHint) level = max(level, modelHint); // raises only — max() can never move `level` down
   return level;
 }
 
-export function requiresConfirmation(level: RiskLevel): boolean {
-  return level !== 'low';
+const HIGH_RISK_VERB = /\b(?:send|delete|remove|pay|purchase|buy now|place order|checkout|transfer|unsubscribe|submit application)\b/i;
+
+/** design.md §9.2: a control named for an irreversible act (Gmail's "Send (Ctrl-Enter)", a
+ * "Delete" button, "Pay now") is confirmed by the user, whatever the model thought of it. */
+export function hasHighRiskVerb(name: string): boolean {
+  return HIGH_RISK_VERB.test(name);
 }
 
-/** Why an action needs confirmation, for the card's risk line (UI_DESIGN §7.6). The tags are the
- * policy's own `riskRules.confirm` vocabulary (packages/policy default.policy.json) where one exists;
- * `banking_page` and `high_risk_verb` are the two signals the policy list names differently
- * (its `send`/`delete`/`purchase` are all "a high-risk verb in the target's name"). Mirrors
- * `classifyRisk`'s rules one for one, so a level above `low` always has at least one reason. */
-export type RiskReason =
-  | 'submit_on_auth_or_payment_form'
-  | 'banking_page'
-  | 'rehydrate_critical'
-  | 'high_risk_verb'
-  | 'navigate_other_origin'
-  | 'download'
-  | 'click_point'
-  | 'model_hint';
+// A click that takes effect once and would take effect again if repeated: a second "Add to Cart"
+// puts a second copy in the cart. Not a risk level (most are harmless); the session does each of
+// these at most once per page and task (session.ts `doneOnce`).
+// Not "submit"/"send": re-submitting a form after fixing a field is legitimate (and "send"/"pay"
+// are confirmed by the user anyway).
+const ONE_TIME_VERB = /\b(?:add(?:ed)? to (?:cart|basket|bag|trolley|wishlist|wish list)|buy now|place (?:your )?order|subscribe|book now|reserve|follow|vote|rsvp)\b/i;
 
-export function riskReasons(action: WireAction, signals: RiskSignals, modelHint?: RiskLevel): RiskReason[] {
-  const reasons: RiskReason[] = [];
-  if (signals.formHasSensitiveField) reasons.push('submit_on_auth_or_payment_form');
-  if (signals.onBankingPage) reasons.push('banking_page');
-  if (signals.rehydratingCritical) reasons.push('rehydrate_critical');
-  if (signals.highRiskVerbInName) reasons.push('high_risk_verb');
-  if (signals.predictedCrossOriginNavigation) reasons.push('navigate_other_origin');
-  if (signals.isDownloadLink) reasons.push('download');
-  if (action.op === 'click_point') reasons.push('click_point');
-  if (modelHint && modelHint !== 'low') reasons.push('model_hint');
-  return reasons;
+export function isOneTimeAction(name: string): boolean {
+  return ONE_TIME_VERB.test(name);
+}
+
+export function requiresConfirmation(level: RiskLevel): boolean {
+  return level !== 'low';
 }

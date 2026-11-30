@@ -37,14 +37,23 @@ server/recordings/
 .env.local
 *.local.json
 vllm.env
+server/deploy/model.env
 .env.vllm
 
 
-# Editor / OS
+# Editor / OS / Agent local config
 .DS_Store
+Thumbs.db
 .idea/
+.vscode/
+.claude/
 *.swp
-docs
+*.swo
+*.tmp
+*.bak
+*.orig
+*.rej
+*.log
 
 # Test artefacts
 test-results/
@@ -52,3 +61,20 @@ playwright-report/
 coverage/
 .pytest_cache/
 .vitest/
+
+# E2E demo driver artifacts (payloads, screenshots)
+tools/e2e/out/
+
+# Intermediate fp32 export (351 MB) of the CLIP screener; the shipped model is the int8 one
+tools/models/*.fp32.onnx
+
+# Local-only planning & session docs (not synced to GitHub)
+docs/CURRENT_BUILD.md
+docs/DECISIONS.md
+docs/FEATURES.md
+docs/HISTORY.md
+docs/PLAN.md
+docs/TASKS.md
+docs/UI_DESIGN.md
+docs/context.md
+docs/planning/phase_ui_panel.md

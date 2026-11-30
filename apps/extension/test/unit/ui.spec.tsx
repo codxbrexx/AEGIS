@@ -4,15 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { panelStateLabel, type PanelState } from '../../src/ui/PanelStates';
 import { TaskInput } from '../../src/ui/TaskInput';
 import { StepTimeline } from '../../src/ui/StepTimeline';
-import { MetricsBar } from '../../src/ui/MetricsBar';
 import { ReportView } from '../../src/ui/ReportView';
 import { ConfirmAction } from '../../src/ui/ConfirmAction';
 import { GuardBlockCard } from '../../src/ui/GuardBlockCard';
-import { RedactionSummary } from '../../src/ui/RedactionSummary';
-import { PayloadViewer } from '../../src/ui/PayloadViewer';
-import { ResourceBar } from '../../src/ui/ResourceBar';
 import type { StepRecord } from '../../src/host/session';
-import type { SanitizedContext } from '@aegis/protocol';
+import { confirmRequest } from './status-actions';
 
 let container: HTMLDivElement;
 
@@ -46,54 +42,40 @@ describe('PanelStates (T-2.30 / T-3.31 / T-3.34 AC — eight states, visually di
 });
 
 describe('ConfirmAction (T-3.31 AC)', () => {
-  it('renders the description and risk level, and calls onDecide(true) on Allow once', () => {
+  it('renders the action and risk level, and calls onDecide(true) on Allow once', () => {
     const onDecide = vi.fn();
-    const el = mount(<ConfirmAction risk="high" description="Type Aadhaar into field X?" onDecide={onDecide} />);
-    expect(el.textContent).toContain('Type Aadhaar into field X?');
-    expect(el.textContent).toContain('high risk');
-    const [allow] = el.querySelectorAll('button');
-    allow!.dispatchEvent(new Event('click', { bubbles: true }));
+    const el = mount(<ConfirmAction risk="high" request={confirmRequest({ op: 'type', targetName: 'Aadhaar number' })} onDecide={onDecide} />);
+    expect(el.textContent).toContain('Type into “Aadhaar number”');
+    expect(el.textContent).toContain('High risk');
+    const allow = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Allow once')!;
+    allow.dispatchEvent(new Event('click', { bubbles: true }));
     expect(onDecide).toHaveBeenCalledWith(true);
   });
 
   it('calls onDecide(false) on Deny', () => {
     const onDecide = vi.fn();
-    const el = mount(<ConfirmAction risk="medium" description="desc" onDecide={onDecide} />);
-    const [, deny] = el.querySelectorAll('button');
-    deny!.dispatchEvent(new Event('click', { bubbles: true }));
+    const el = mount(<ConfirmAction risk="medium" request={confirmRequest()} onDecide={onDecide} />);
+    const deny = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Deny')!;
+    deny.dispatchEvent(new Event('click', { bubbles: true }));
     expect(onDecide).toHaveBeenCalledWith(false);
   });
 });
 
 describe('GuardBlockCard (T-3.34 AC)', () => {
-  it('shows the rule and entity, and wires Retry/Stop', () => {
-    const onRetry = vi.fn();
-    const onStop = vi.fn();
-    const el = mount(<GuardBlockCard rule="VAULT_LEAK" entity="AADHAAR" count={1} onRetry={onRetry} onStop={onStop} />);
+  it('shows the rule and entity, and wires its three buttons', () => {
+    const onViewBlocked = vi.fn();
+    const onRunAgain = vi.fn();
+    const onDismiss = vi.fn();
+    const el = mount(<GuardBlockCard rule="VAULT_LEAK" entity="AADHAAR" count={1} onViewBlocked={onViewBlocked} onRunAgain={onRunAgain} onDismiss={onDismiss} />);
     expect(el.textContent).toContain('VAULT_LEAK');
     expect(el.textContent).toContain('AADHAAR');
-    const [retry, stop] = el.querySelectorAll('button');
-    retry!.dispatchEvent(new Event('click', { bubbles: true }));
-    stop!.dispatchEvent(new Event('click', { bubbles: true }));
-    expect(onRetry).toHaveBeenCalled();
-    expect(onStop).toHaveBeenCalled();
-  });
-});
-
-describe('RedactionSummary (T-3.33 AC)', () => {
-  it('shows counts by entity and the coverage triple', () => {
-    const el = mount(
-      <RedactionSummary
-        redactions={[
-          { ref: '⟪AADHAAR#1⟫', entity: 'AADHAAR', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 0.95, sources: [], unverified: false } as never,
-          { ref: null, entity: 'PASSWORD', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 1, sources: [], unverified: false } as never,
-        ]}
-        coverage={{ cleared: 0.8, redacted: 0.2, unanalysed: 0 }}
-      />,
-    );
-    expect(el.textContent).toContain('AADHAAR 1');
-    expect(el.textContent).toContain('PASSWORD 1');
-    expect(el.textContent).toContain('80%');
+    const [view, again, dismiss] = el.querySelectorAll('button');
+    view!.dispatchEvent(new Event('click', { bubbles: true }));
+    again!.dispatchEvent(new Event('click', { bubbles: true }));
+    dismiss!.dispatchEvent(new Event('click', { bubbles: true }));
+    expect(onViewBlocked).toHaveBeenCalledOnce();
+    expect(onRunAgain).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });
 
@@ -148,20 +130,6 @@ describe('StepTimeline (T-2.27 AC — per-stage timings sum to the step total)',
   });
 });
 
-describe('MetricsBar (T-2.28 AC — updates live)', () => {
-  it('shows "—" for last step latency with no steps yet', () => {
-    const el = mount(<MetricsBar backend="not connected" steps={[]} />);
-    expect(el.textContent).toContain('backend: not connected');
-    expect(el.textContent).toContain('last step: —');
-  });
-
-  it('reflects the latest step once one lands', () => {
-    const el = mount(<MetricsBar backend="live" steps={[step()]} />);
-    expect(el.textContent).toContain('backend: live');
-    expect(el.textContent).toContain('last step: 659 ms');
-  });
-});
-
 describe('ReportView (T-2.29 AC — FR-5)', () => {
   it('renders a report action\'s content and optional title', () => {
     const el = mount(<ReportView title="Summary" content="Logged in as Ramesh Kumar" />);
@@ -172,70 +140,5 @@ describe('ReportView (T-2.29 AC — FR-5)', () => {
   it('renders content with no title', () => {
     const el = mount(<ReportView content="Done" />);
     expect(el.textContent).toContain('Done');
-  });
-});
-
-function fakePayload(): SanitizedContext {
-  return {
-    schema: 'AEGIS/1',
-    step_id: 's-1',
-    task: 'log in',
-    reason: 'initial',
-    viewport: { w: 800, h: 600, dpr: 1, scroll_y: 0, doc_h: 600 },
-    page: { category: 'unknown', title: 'Test' },
-    nodes: [],
-    text: [],
-    redactions: [{ ref: '⟪AADHAAR#1⟫', entity: 'AADHAAR', class: 'CRITICAL', boxes: [], method: 'placeholder', confidence: 0.95, sources: [], unverified: false }] as never,
-    unexplained: [],
-    coverage: { cleared: 1, redacted: 0, unanalysed: 0 },
-    image: null,
-    history: [],
-    client_timing: {},
-  };
-}
-
-describe('PayloadViewer (T-3.32, FR-34, AC-9)', () => {
-  it('the exact bytes are hidden until the toggle is pressed', async () => {
-    const el = mount(<PayloadViewer payload={fakePayload()} />);
-    expect(el.textContent).not.toContain('⟪AADHAAR#1⟫');
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve(); // flush Preact's microtask-scheduled re-render
-    expect(el.textContent).toContain('⟪AADHAAR#1⟫');
-    expect(el.textContent).toContain('"schema": "AEGIS/1"');
-  });
-
-  it('T-4.22: shows the composed image alongside the bytes when one was sent', async () => {
-    const payload = fakePayload();
-    payload.image = { level: 'L1', region: [0, 0, 100, 100], scale: 1, format: 'image/webp', sha256: 'a'.repeat(64), data: 'ZmFrZQ==', legend: 'Grey = unanalysed.' };
-    const el = mount(<PayloadViewer payload={payload} />);
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve();
-    const img = el.querySelector('img');
-    expect(img).not.toBeNull();
-    expect(img!.getAttribute('src')).toBe('data:image/webp;base64,ZmFrZQ==');
-    expect(el.textContent).toContain('Grey = unanalysed.');
-  });
-
-  it('renders no image element when payload.image is null (the common L0 case)', async () => {
-    const el = mount(<PayloadViewer payload={fakePayload()} />);
-    const button = el.querySelector('button')!;
-    button.dispatchEvent(new Event('click', { bubbles: true }));
-    await Promise.resolve();
-    expect(el.querySelector('img')).toBeNull();
-  });
-});
-
-describe('ResourceBar (T-4.22/T-4.23)', () => {
-  it('shows the ML backend and total model MB', () => {
-    const el = mount(<ResourceBar backend="webgpu" modelsLoadedMB={21.4} />);
-    expect(el.textContent).toContain('webgpu');
-    expect(el.textContent).toContain('21.4');
-  });
-
-  it('shows "not loaded" before the worker has reported a backend', () => {
-    const el = mount(<ResourceBar backend={null} modelsLoadedMB={0} />);
-    expect(el.textContent).toContain('not loaded');
   });
 });

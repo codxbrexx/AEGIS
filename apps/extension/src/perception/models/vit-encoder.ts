@@ -38,16 +38,20 @@ export const PROMPT_VOCABULARY = [
   'logo',
   'icon',
   'plain background',
+  // 2026-09-28: "everything else" labels. Never sensitive — they exist so an ordinary photo has a
+  // correct place to put its probability mass instead of being forced onto a sensitive label.
+  'landscape or scene',
+  'painting or illustration',
+  'everyday object, food or animal',
+  'map',
+  'website screenshot',
 ] as const;
 
 export type PromptLabel = (typeof PROMPT_VOCABULARY)[number];
 
-/** design.md §6.4: "Sensitive top class above threshold (0.35 for ID/card, 0.45 otherwise)." */
+/** design.md §6.4's sensitive top classes. The region decision uses the pooled
+ * `entityThreshold`/`acceptedEntity` below. */
 const SENSITIVE_LABELS = new Set<PromptLabel>(['identity card', 'Aadhaar card', 'PAN card', 'passport page', 'credit or debit card', 'handwritten signature', 'QR code', 'barcode']);
-
-export function thresholdFor(label: PromptLabel): number {
-  return SENSITIVE_LABELS.has(label) && label !== 'handwritten signature' && label !== 'QR code' && label !== 'barcode' ? 0.35 : 0.45;
-}
 
 export function isSensitiveLabel(label: PromptLabel): boolean {
   return SENSITIVE_LABELS.has(label);
@@ -61,7 +65,7 @@ export function isSensitiveLabel(label: PromptLabel): boolean {
  * the digit/alphanumeric-string case), `handwritten signature` maps to `SIGNATURE`, and `QR code`/
  * `barcode` both map to `QR_CODE` (no separate `BARCODE` entity exists in the closed enum).
  * `photo of a person` is deliberately absent — the real YuNet face detector already owns FACE. */
-export function entityForLabel(label: PromptLabel): 'ID_DOCUMENT' | 'SIGNATURE' | 'QR_CODE' | null {
+export function entityForLabel(label: PromptLabel): VisionEntity | null {
   switch (label) {
     case 'identity card':
     case 'Aadhaar card':
@@ -79,15 +83,44 @@ export function entityForLabel(label: PromptLabel): 'ID_DOCUMENT' | 'SIGNATURE' 
   }
 }
 
+export type VisionEntity = 'ID_DOCUMENT' | 'SIGNATURE' | 'QR_CODE';
+
 export interface RegionClassification {
+  /** Top-1 label and its softmax probability — what the diagnostics display. */
   label: PromptLabel;
   score: number;
+  /** The sensitive entity with the highest pooled probability (sum over every label mapping to it
+   * — e.g. "Aadhaar card" + "identity card" + "passport page" all count toward ID_DOCUMENT), and
+   * that pooled probability. `null` only when no sensitive label exists in the prompt set. */
+  entity: VisionEntity | null;
+  entityScore: number;
+  /** Pooled probability of every sensitive entity (sum over the labels mapping to it). */
+  pooled?: Partial<Record<VisionEntity, number>>;
+}
+
+/** CLIP ViT-B/32's own trained logit scale is exp(4.6052) = 100, i.e. temperature 0.01 — the value
+ * its image/text embeddings were contrastively trained against. The previous 0.07 (CLIP's
+ * *initial* temperature before training) flattened the softmax so far that nothing ever cleared
+ * the thresholds below: 0/69 real sensitive images accepted in the 2026-09-28 evaluation (see
+ * `tools/models/export_vit_prompts.py`'s PROMPT_ENSEMBLES comment and docs/HISTORY.md). */
+export const CLIP_TEMPERATURE = 0.01;
+
+/** Pooled per-entity acceptance: sub-labels of one entity split its probability between them (an
+ * Aadhaar sample scores on "Aadhaar card", "identity card" and "PAN card" at once), so taking only
+ * the top-1 label under-counts exactly the images that most clearly are an ID document. */
+export function acceptedEntity(result: RegionClassification): VisionEntity | null {
+  return result.entity !== null && result.entityScore >= entityThreshold(result.entity) ? result.entity : null;
+}
+
+/** design.md §6.4's thresholds (0.35 for ID/card, 0.45 otherwise), applied to the pooled score. */
+export function entityThreshold(entity: VisionEntity): number {
+  return entity === 'ID_DOCUMENT' ? 0.35 : 0.45;
 }
 
 /** design.md §6.4's cosine-similarity + temperature-softmax rule, factored out so it is testable
  * independent of whether a real encoder ever produces `embedding`/`promptEmbeddings`. */
-export function classifyByCosine(embedding: Float32Array, promptEmbeddings: ReadonlyMap<PromptLabel, Float32Array>, temperature = 0.07): RegionClassification {
-  const sims = new Map<PromptLabel, number>();
+export function classifyByCosine(embedding: Float32Array, promptEmbeddings: ReadonlyMap<PromptLabel, Float32Array>, temperature = CLIP_TEMPERATURE): RegionClassification {
+  const sims: [PromptLabel, number][] = [];
   for (const [label, vec] of promptEmbeddings) {
     let dot = 0;
     let normA = 0;
@@ -97,13 +130,69 @@ export function classifyByCosine(embedding: Float32Array, promptEmbeddings: Read
       normA += embedding[i]! ** 2;
       normB += vec[i]! ** 2;
     }
-    sims.set(label, dot / (Math.sqrt(normA) * Math.sqrt(normB) || 1));
+    sims.push([label, dot / (Math.sqrt(normA) * Math.sqrt(normB) || 1)]);
   }
-  const exps = [...sims.entries()].map(([label, s]) => [label, Math.exp(s / temperature)] as const);
+  // Standard max-shift for a numerically stable softmax (at temperature 0.01 the exponents are 100x
+  // the cosines).
+  const maxSim = Math.max(...sims.map(([, s]) => s));
+  const exps = sims.map(([label, s]) => [label, Math.exp((s - maxSim) / temperature)] as const);
   const sum = exps.reduce((a, [, v]) => a + v, 0);
   const softmax = exps.map(([label, v]) => [label, v / sum] as const);
   const [topLabel, topScore] = softmax.reduce((best, cur) => (cur[1] > best[1] ? cur : best));
-  return { label: topLabel, score: topScore };
+  const pooled = new Map<VisionEntity, number>();
+  for (const [label, p] of softmax) {
+    const entity = entityForLabel(label);
+    if (entity) pooled.set(entity, (pooled.get(entity) ?? 0) + p);
+  }
+  let entity: VisionEntity | null = null;
+  let entityScore = 0;
+  for (const [e, p] of pooled) {
+    if (p > entityScore) {
+      entity = e;
+      entityScore = p;
+    }
+  }
+  return { label: topLabel, score: topScore, entity, entityScore, pooled: Object.fromEntries(pooled) };
+}
+
+/** What the pixels themselves show, independent of CLIP (perception/detect/verify.ts). */
+export interface RegionEvidence {
+  qr: boolean;
+  barcode: boolean;
+  signature: boolean;
+  /** OCR read identity-document wording or an ID number inside the region. */
+  idText: boolean;
+  /** A face was detected inside the region. */
+  face: boolean;
+  /** Text lines detected inside the region. */
+  lines: number;
+  /** width / height of the region on screen. */
+  aspect: number;
+}
+
+/** CLIP's zero-shot label alone is not enough to black out an image: on real pages it scored a
+ * charger photo as a QR code and banners as ID documents. A region is redacted as a sensitive
+ * entity only when the pixels agree — a QR code's finder patterns or a barcode's bars (conclusive
+ * on their own), a signature's ink strokes, or an ID document's own text/face-and-card layout. */
+export function confirmedEntity(result: RegionClassification | null, ev: RegionEvidence): { entity: VisionEntity; score: number; why: string } | null {
+  if (ev.qr) return { entity: 'QR_CODE', score: 0.95, why: 'qr-finder-patterns' };
+  if (ev.barcode) return { entity: 'QR_CODE', score: 0.9, why: 'barcode-bars' };
+  if (!result) return ev.idText && ev.face ? { entity: 'ID_DOCUMENT', score: 0.8, why: 'id-text+face' } : null;
+  const pooled = result.pooled ?? (result.entity ? { [result.entity]: result.entityScore } : {});
+  const id = pooled.ID_DOCUMENT ?? 0;
+  const sig = pooled.SIGNATURE ?? 0;
+  const cardShaped = ev.aspect >= 1.2 && ev.aspect <= 1.95;
+  if (id >= entityThreshold('ID_DOCUMENT')) {
+    if (ev.idText) return { entity: 'ID_DOCUMENT', score: Math.max(id, 0.8), why: 'clip+id-text' };
+    // A portrait on an advert banner is also a face with text: only a card/page-shaped (landscape)
+    // region with a face and text on it counts (Amazon's hero banner, 2026-09-29).
+    if (ev.face && ev.lines >= 2 && cardShaped && id >= 0.5) return { entity: 'ID_DOCUMENT', score: Math.max(id, 0.7), why: 'clip+face+text' };
+    if (id >= 0.7 && ev.lines >= 3 && cardShaped) return { entity: 'ID_DOCUMENT', score: id, why: 'clip+card-layout' };
+  } else if (ev.idText && ev.face && cardShaped) {
+    return { entity: 'ID_DOCUMENT', score: 0.75, why: 'id-text+face+card' };
+  }
+  if (sig >= 0.3 && ev.signature) return { entity: 'SIGNATURE', score: Math.max(sig, 0.6), why: 'clip+ink-strokes' };
+  return null;
 }
 
 const CLIP_INPUT_SIZE = 224;
@@ -161,8 +250,12 @@ export function parsePromptEmbeddings(buffer: ArrayBuffer): ReadonlyMap<PromptLa
   return out;
 }
 
+// CLIP's mean colour: after normalization the padding is exactly zero, i.e. carries no signal,
+// where black padding reads as a dark frame around every non-square crop.
+const CLIP_PAD = '#7B7568';
+
 async function embed(session: ort.InferenceSession, ort_: typeof ort, crop: ImageBitmap | OffscreenCanvas): Promise<Float32Array> {
-  const lb = letterbox(crop, CLIP_INPUT_SIZE);
+  const lb = letterbox(crop, CLIP_INPUT_SIZE, CLIP_PAD);
   const chw = normalizeForClip(toCHWFloat32(lb.canvas));
   const tensor = new ort_.Tensor('float32', chw, [1, 3, CLIP_INPUT_SIZE, CLIP_INPUT_SIZE]);
   const inputName = session.inputNames[0];
@@ -201,5 +294,5 @@ export async function screenLabel(
   frame: ImageBitmap | OffscreenCanvas,
 ): Promise<{ label: string; score: number } | null> {
   const result = await classifyRegion(session, ort_, promptEmbeddings, frame);
-  return result;
+  return result ? { label: result.label, score: result.score } : null;
 }

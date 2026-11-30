@@ -1,0 +1,1833 @@
+/* AEGIS side panel — design tokens and base component classes.
+ *
+ * docs/UI_DESIGN.md §4 is the source of truth for every value below; this file should never drift
+ * from that table without the table being updated in the same change (CLAUDE.md rule 2).
+ *
+ * Bundled at build time via `import './style.css'` in main.tsx — Vite/WXT inline this into the
+ * built extension, so loading it is not a network request (FR-13, scripts/check-no-network.ts).
+ * No external stylesheet, no CDN font: see UI_DESIGN §4.2's reasoning for system fonts only.
+ *
+ * Theme: light values on :root are the default. Dark values apply automatically under
+ * `prefers-color-scheme: dark` unless a `data-theme="light"` override is set on <html>, and apply
+ * unconditionally under `data-theme="dark"` — the same dual-guard shape used for any page that
+ * wants to both follow the OS and let the user pin a theme. The `data-theme` attribute and the
+ * Settings control that sets it are phase_ui_panel.md's U9 (Theme setting); this file is written
+ * to support that override from the start rather than needing a second CSS pass later.
+ */
+
+:root {
+  --bg: #ffffff;
+  --surface: #fafafb;
+  --surface-raised: #ffffff;
+  --control-bg: #f8fafc;
+  --track-bg: #f1f5f9;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #5b6779;
+  --accent: #063db3;
+  --accent-fill: #0f3484;
+  --accent-contrast: #ffffff;
+  /* --ok/--warn/--danger: Tailwind 700 shades to clear WCAG AA 4.5:1 against all backgrounds. */
+  --ok: #15803d;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --danger: #d31f1f;
+  --danger-bg: #fef2f2;
+  --sealed: #475569;
+  --sealed-bg: #f1f5f9;
+  --code-bg: #0f172a;
+  --code-text: #e2e8f0;
+
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+
+  --fs-xs: 11px;
+  --lh-xs: 16px;
+  --fs-sm: 12px;
+  --lh-sm: 18px;
+  --fs-md: 13px;
+  --lh-md: 20px;
+  --fs-lg: 15px;
+  --lh-lg: 22px;
+  --fs-xl: 18px;
+  --lh-xl: 24px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #16181d;
+    --surface: #111215;
+    --surface-raised: #16181d;
+    --control-bg: #18181b;
+    --track-bg: #18181b;
+    --border: #27272a;
+    --text: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --accent: #60a5fa;
+    --accent-fill: #2563eb;
+    --accent-contrast: #ffffff;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --warn-bg: #2a2110;
+    --danger: #f87171;
+    --danger-bg: #2a1517;
+    --sealed: #cbd5e1;
+    --sealed-bg: #1e293b;
+    --code-bg: #09090b;
+    --code-text: #e2e8f0;
+    --shadow-card: none;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #16181d;
+  --surface: #111215;
+  --surface-raised: #16181d;
+  --control-bg: #18181b;
+  --track-bg: #18181b;
+  --border: #27272a;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent: #60a5fa;
+  --accent-fill: #2563eb;
+  --accent-contrast: #ffffff;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --warn-bg: #2a2110;
+  --danger: #f87171;
+  --danger-bg: #2a1517;
+  --sealed: #cbd5e1;
+  --sealed-bg: #1e293b;
+  --code-bg: #09090b;
+  --code-text: #e2e8f0;
+  --shadow-card: none;
+}
+
+/* UI_DESIGN §14 — Projector mode. Set `data-projector` on <html> (phase_ui_panel.md U9's
+ * Settings row). Larger type, higher contrast (text-muted collapses onto text). */
+:root[data-projector] {
+  --fs-xs: 13px;
+  --lh-xs: 18px;
+  --fs-sm: 14px;
+  --lh-sm: 20px;
+  --fs-md: 16px;
+  --lh-md: 24px;
+  --fs-lg: 18px;
+  --lh-lg: 26px;
+  --fs-xl: 22px;
+  --lh-xl: 28px;
+  --text-muted: var(--text);
+}
+:root[data-projector] .a-card {
+  border-width: 2px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+/* Keep a focused or scrolled-to control clear of the sticky header/task bar above and the sticky
+ * footer below. `--a-sticky-h` is measured in App.tsx; 112px is the fallback (header + one-line
+ * task bar). Without this, Tab-focus and scrollIntoView park controls under the sticky chrome. */
+html {
+  scroll-padding-top: calc(var(--a-sticky-h, 112px) + var(--sp-2));
+  scroll-padding-bottom: calc(32px + var(--sp-3));
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+/* UI_DESIGN §13 — visible focus everywhere, never `outline: none`. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Layout shell (main.tsx). Full Header/StatusZone/Tabs layout is U2/U3; this is the minimal
+ * token-based replacement for the two inline wrapper `style={{...}}` objects main.tsx had.
+ * --------------------------------------------------------------------------------------------- */
+
+.a-panel {
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  max-width: 480px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow-x: hidden;
+}
+
+.a-panel__body {
+  padding: var(--sp-3);
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+}
+
+/* Slim, subtle scrollbars across the panel, Settings body, entity list, and JSON viewer.
+ * Note: Chromium ignores ::-webkit-scrollbar when scrollbar-width is set, so scrollbar-width
+ * is scoped to Firefox only. */
+@supports (-moz-appearance: none) {
+  html,
+  .a-scroll,
+  .a-entity-list,
+  .a-bytes__json {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+html::-webkit-scrollbar,
+.a-scroll::-webkit-scrollbar,
+.a-entity-list::-webkit-scrollbar,
+.a-bytes__json::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+html::-webkit-scrollbar-track,
+.a-scroll::-webkit-scrollbar-track,
+.a-entity-list::-webkit-scrollbar-track,
+.a-bytes__json::-webkit-scrollbar-track {
+  background: transparent;
+}
+html::-webkit-scrollbar-thumb,
+.a-scroll::-webkit-scrollbar-thumb,
+.a-entity-list::-webkit-scrollbar-thumb,
+.a-bytes__json::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 35%, transparent);
+  border-radius: 999px;
+}
+html::-webkit-scrollbar-thumb:hover,
+.a-scroll::-webkit-scrollbar-thumb:hover,
+.a-entity-list::-webkit-scrollbar-thumb:hover,
+.a-bytes__json::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+/* UI_DESIGN §7.1 — Header: 48 px, sticky. Brand left, status/backend/settings right. */
+.a-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.a-header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-right: auto;
+}
+.a-header__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.a-header__status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.a-header__status--warn {
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.a-header__status--danger {
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.a-header__status--ok .a-status__label {
+  color: var(--ok);
+  font-weight: 600;
+}
+.a-header__status--warn .a-status__label {
+  color: var(--warn);
+  font-weight: 600;
+}
+.a-header__status--danger .a-status__label {
+  color: var(--danger);
+  font-weight: 600;
+}
+/* The backend pill and gear never shrink or wrap — at 360 px with "Server unreachable" it was the
+ * pill that gave way first ("Not / loaded" on two lines). The status text ellipsises instead. */
+.a-header .a-tooltip,
+.a-header .a-icon-btn {
+  flex: none;
+}
+.a-pill {
+  white-space: nowrap;
+}
+
+/* UI_DESIGN §9.2 — the task bar and any card that needs a decision share one sticky block under
+ * the header, so a confirmation or guard block can never scroll out of sight. `max-height` +
+ * overflow keeps a tall card usable on a short window. */
+.a-sticky-top {
+  position: sticky;
+  top: 48px;
+  z-index: 9;
+  background: var(--bg);
+  padding: var(--sp-3) var(--sp-3) 0;
+  max-height: calc(100vh - 48px - 32px);
+  overflow-y: auto;
+  border-bottom: 1px solid var(--border);
+}
+.a-sticky-top > .a-card:last-child {
+  margin-bottom: var(--sp-3);
+}
+.a-sticky-top > .a-taskbar:last-child {
+  margin-bottom: var(--sp-3);
+}
+
+.a-title {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+}
+
+.a-text-muted {
+  color: var(--text-muted);
+}
+.a-text-danger {
+  color: var(--danger);
+}
+.a-text-xs {
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+.a-text-sm {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Buttons
+ * --------------------------------------------------------------------------------------------- */
+
+.a-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: 30px;
+  min-width: 30px;
+  padding: 0 var(--sp-3);
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  transition: background 120ms ease-out, border-color 120ms ease-out, transform 80ms ease-out;
+}
+.a-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.a-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.a-btn--primary {
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+}
+.a-btn--primary:disabled {
+  opacity: 0.6;
+}
+.a-btn--secondary {
+  background: var(--surface-raised);
+  color: var(--text);
+  border-color: var(--border);
+}
+.a-btn--danger {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.a-btn--ghost {
+  background: transparent;
+  color: var(--text);
+}
+
+.a-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.a-icon-btn:hover {
+  background: var(--surface);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Cards (UI_DESIGN §7.6/§7.7 — ConfirmAction, GuardBlockCard, and every future status card)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: var(--sp-3);
+  margin: var(--sp-2) 0;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.a-card--warn {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+.a-card--danger {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.a-card__title {
+  margin: 0 0 var(--sp-2);
+  font-weight: 600;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+}
+.a-card--warn .a-card__title {
+  color: var(--warn);
+}
+.a-card--danger .a-card__title {
+  color: var(--danger);
+}
+.a-card__body {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-md);
+}
+.a-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.a-card__timer {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Chips, pills, status dots (UI_DESIGN §4.1/§4.5)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+.a-chip--sealed {
+  background: var(--sealed-bg);
+  color: var(--sealed);
+  font-family: var(--font-mono);
+}
+.a-chip--critical {
+  color: var(--danger);
+}
+.a-chip--high {
+  color: var(--warn);
+}
+.a-chip--medium {
+  color: var(--accent);
+}
+.a-chip--low {
+  color: var(--text-muted);
+}
+.a-chip__label {
+  white-space: nowrap;
+}
+
+.a-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  border: 1px solid var(--border);
+}
+.a-pill--ok {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.a-pill--warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.a-pill--danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.a-pill--muted {
+  color: var(--text-muted);
+}
+
+.a-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.a-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  background: var(--text-muted);
+}
+.a-status__dot--ok {
+  background: var(--ok);
+}
+.a-status__dot--warn {
+  background: var(--warn);
+}
+.a-status__dot--danger {
+  background: var(--danger);
+}
+.a-status__dot--muted {
+  background: var(--text-muted);
+}
+.a-status__label {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Progress bar (coverage bar, model load, confirmation countdown)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.a-progress__fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 150ms ease-out;
+}
+.a-progress__fill--accent {
+  background: var(--accent);
+}
+.a-progress__fill--ok {
+  background: var(--ok);
+}
+.a-progress__fill--warn {
+  background: var(--warn);
+}
+.a-progress__fill--danger {
+  background: var(--danger);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Disclosure, tabs, tooltip
+ * --------------------------------------------------------------------------------------------- */
+
+.a-disclosure__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: var(--sp-1) 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+}
+.a-disclosure__body {
+  margin-top: var(--sp-1);
+}
+
+.a-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  gap: var(--sp-3);
+  background: var(--bg);
+  margin: 0 calc(var(--sp-3) * -1);
+  padding: 0 var(--sp-3);
+}
+.a-tabs__tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: var(--sp-2);
+  min-height: 32px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.a-tabs__tab--active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.a-tabs__tab {
+  position: relative;
+}
+.a-tabs__dot {
+  position: absolute;
+  top: 6px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.a-tabpanel {
+  padding-top: var(--sp-3);
+}
+.a-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+.a-tooltip {
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Form fields (Settings) and generic inputs
+ * --------------------------------------------------------------------------------------------- */
+
+.a-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+.a-field__label {
+  flex: 0 0 140px;
+  color: var(--text-muted);
+}
+.a-field__control {
+  flex: 1;
+}
+.a-field__hint {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.a-input,
+.a-select {
+  flex: 1;
+  min-height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--control-bg);
+  color: var(--text);
+}
+
+.a-entity-list {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  padding: var(--sp-1);
+  border-radius: 8px;
+  background: var(--control-bg);
+}
+.a-entity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  padding: 2px 0;
+}
+.a-entity-row__label {
+  flex: 1;
+}
+.a-entity-row__state {
+  color: var(--text-muted);
+}
+.a-settings__section-title {
+  margin: 10px 0 4px;
+  color: var(--text-muted);
+}
+.a-settings__actions {
+  margin-top: 10px;
+  display: flex;
+  gap: var(--sp-2);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Task bar / Elevated Composer
+ * --------------------------------------------------------------------------------------------- */
+
+.a-taskbar {
+  padding: var(--sp-1) 0 var(--sp-2);
+}
+.a-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  transition: border-color 120ms ease-out, background 120ms ease-out, box-shadow 120ms ease-out;
+}
+.a-composer:focus-within {
+  background: var(--surface-raised);
+  border-color: var(--accent-fill);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent);
+}
+.a-composer__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.a-composer__input:focus-visible {
+  outline: 2px solid transparent;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Step timeline
+ * --------------------------------------------------------------------------------------------- */
+
+.a-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.a-timeline__item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  background: var(--surface-raised);
+}
+.a-timeline__title {
+  font-weight: 600;
+}
+.a-timeline__stages {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.a-timeline__actions {
+  font-size: var(--fs-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Redaction summary
+ * --------------------------------------------------------------------------------------------- */
+
+.a-proof {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* One-line verdict (UI_DESIGN §7.9a). Colour is paired with an icon and words, never alone. */
+.a-proof-headline {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.a-proof-headline--ok svg {
+  color: var(--ok);
+}
+.a-proof-headline--warn {
+  color: var(--warn);
+}
+.a-proof-headline--muted {
+  color: var(--text-muted);
+}
+.a-proof-headline__state {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: var(--fs-sm);
+}
+.a-proof-band {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  font-weight: 700;
+}
+.a-proof-band--danger {
+  background: var(--danger);
+  color: var(--bg);
+}
+
+/* Step picker */
+.a-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Redactions by class (UI_DESIGN §7.3): marker + class NAME + chips. */
+.a-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+.a-summary__none {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.a-summary__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-2);
+}
+.a-summary__class {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 78px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.a-summary__class--critical {
+  color: var(--danger);
+}
+.a-summary__class--high {
+  color: var(--warn);
+}
+.a-summary__class--medium {
+  color: var(--accent);
+}
+.a-summary__class--low {
+  color: var(--text-muted);
+}
+.a-summary__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.a-summary__channels {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--sp-3);
+}
+.a-marker {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  border: 1.5px solid currentColor;
+}
+.a-marker--filled {
+  background: currentColor;
+}
+
+/* Coverage (UI_DESIGN §7.9c). Segments are separated by a 2 px gap, not by colour alone. */
+.a-stackedbar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.a-stackedbar__seg {
+  flex-basis: 0;
+  min-width: 3px;
+}
+.a-stackedbar__seg--ok {
+  background: var(--ok);
+}
+.a-stackedbar__seg--sealed {
+  background: var(--sealed);
+}
+.a-stackedbar__seg--hatch,
+.a-legend__swatch--hatch {
+  background: repeating-linear-gradient(45deg, var(--text-muted) 0 1.5px, transparent 1.5px 6px);
+  outline: 1px solid var(--text-muted);
+  outline-offset: -1px;
+}
+.a-legend {
+  list-style: none;
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+.a-legend__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.a-legend__swatch--ok {
+  background: var(--ok);
+}
+.a-legend__swatch--sealed {
+  background: var(--sealed);
+}
+
+/* Sanitized image: full panel width, click to enlarge inside the panel (UI_DESIGN §S-15). */
+.a-image {
+  margin: 0;
+}
+.a-image__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.a-image__img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.a-image__legend {
+  margin-top: var(--sp-1);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.a-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--bg);
+  overflow: auto;
+}
+.a-viewer__bar {
+  display: flex;
+  justify-content: flex-end;
+}
+.a-viewer__img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.a-viewer__legend {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* Exact bytes — fixed dark in both themes (--code-bg / --code-text), because it is evidence, not
+ * decoration (UI_DESIGN §4.1). */
+.a-bytes__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-1);
+}
+.a-bytes__state {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.a-bytes__json {
+  margin: 0;
+  background: var(--code-bg);
+  color: var(--code-text);
+  padding: var(--sp-2);
+  border-radius: var(--radius-sm);
+  overflow: auto;
+  max-height: 320px;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  font-family: var(--font-mono);
+}
+
+/* Un-redact (the one action that increases egress): collapsed, reason first, then a second check. */
+.a-unredact {
+  list-style: none;
+  margin: 0;
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  font-size: var(--fs-sm);
+}
+.a-unredact__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+/* A fixed-width label plus an input and a button overflowed a 360 px panel (the button was crushed
+ * to 32 px and the page scrolled sideways); let the label shrink and the row wrap instead. */
+.a-unredact__label {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.a-unredact__label--done {
+  text-decoration: line-through;
+}
+.a-unredact__row .a-input {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+.a-unredact__row .a-btn {
+  flex: none;
+}
+.a-unredact__done {
+  color: var(--warn);
+}
+.a-unredact__confirm {
+  flex: 1 1 100%;
+}
+.a-unredact__warn {
+  margin: 0 0 var(--sp-1);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Report
+ * --------------------------------------------------------------------------------------------- */
+
+.a-report {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-2);
+  margin-top: var(--sp-2);
+  background: var(--surface-raised);
+}
+.a-report__title {
+  margin: 0 0 4px;
+}
+.a-report__body {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Footer (UI_DESIGN §7.12) — one line, 32 px, sticky. Replaces the old MetricsBar + ResourceBar.
+ * --------------------------------------------------------------------------------------------- */
+
+.a-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--sp-3);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  overflow: visible;
+}
+.a-footer--interactive {
+  cursor: pointer;
+}
+.a-footer--interactive:hover {
+  background: var(--surface);
+}
+.a-footer__bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  width: 100%;
+}
+.a-footer__sep {
+  opacity: 0.6;
+}
+.a-footer-drawer {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  background: var(--surface-raised);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: var(--sp-2) var(--sp-3);
+  box-shadow: 0 -2px 8px rgb(0 0 0 / 0.08);
+  color: var(--text);
+}
+.a-footer-drawer__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.a-footer-drawer__grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Step card (UI_DESIGN §7.4) and shared helpers
+ * --------------------------------------------------------------------------------------------- */
+
+/* Screen-reader-only text (state words next to the stage glyphs). */
+.a-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.a-step__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.a-step__elapsed {
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.a-stages {
+  list-style: none;
+  margin: var(--sp-2) 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 2px var(--sp-2);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.a-stage {
+  white-space: nowrap;
+}
+.a-stage__glyph {
+  display: inline-block;
+  width: 1.2em;
+}
+.a-stage__time {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.a-stage--done .a-stage__glyph {
+  color: var(--ok);
+}
+.a-stage--current {
+  color: var(--accent);
+  font-weight: 600;
+}
+.a-stage--waiting .a-stage__glyph {
+  color: var(--warn);
+}
+.a-stage--pending {
+  color: var(--text-muted);
+}
+.a-step__actions {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) 0 0;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 4px;
+}
+.a-step__action {
+  overflow-wrap: anywhere;
+}
+.a-step__outcome {
+  margin: var(--sp-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * State cards (U6): permission, error, guard block, done, idle (UI_DESIGN §6.1, §6.2, §6.7, §6.8,
+ * §7.7, §7.8)
+ * --------------------------------------------------------------------------------------------- */
+.a-text-ok {
+  color: var(--ok);
+}
+.a-text-warn {
+  color: var(--warn);
+}
+/* A card title led by an icon: the icon sits on the first line and long titles wrap beside it. */
+.a-card__title--icon {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.a-card__title--icon svg {
+  flex: none;
+  margin-top: 0.2em;
+}
+/* Three buttons do not fit one row at 320 px; let them wrap instead of overflowing. */
+.a-card__actions--wrap {
+  flex-wrap: wrap;
+}
+/* Reason codes come after the sentence, small and mono (UI_DESIGN §11). */
+.a-reason-code {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  overflow-wrap: anywhere;
+}
+.a-reason-code code {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.a-permission__host {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+.a-done__refs {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.a-done code,
+.a-error-card code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.a-idle {
+  margin: var(--sp-2) 0;
+}
+.a-idle__last {
+  margin: var(--sp-1) 0 0;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Confirmation card (U7, UI_DESIGN §7.6)
+ * --------------------------------------------------------------------------------------------- */
+.a-confirm {
+  border-width: 2px;
+}
+.a-confirm__risk {
+  margin: 0 0 var(--sp-2);
+  color: var(--warn);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 600;
+}
+.a-confirm__action {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.a-confirm__values {
+  list-style: none;
+  margin: 0 0 var(--sp-2);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.a-confirm__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.a-confirm__masked {
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  letter-spacing: 0.05em;
+}
+.a-confirm__clock {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.a-confirm__timer {
+  height: 3px;
+  margin-top: var(--sp-2);
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.a-confirm__timer-fill {
+  height: 100%;
+  background: var(--warn);
+}
+.a-confirm__keys {
+  margin: var(--sp-1) 0 0;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Extended UI: Quick prompts, LoadingCard, AskUserCard, Timeline bar, Report actions, Settings
+ * --------------------------------------------------------------------------------------------- */
+
+.a-idle__prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: var(--sp-2);
+}
+.a-prompt-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  color: var(--text);
+  cursor: pointer;
+  min-height: 30px;
+  transition: border-color 120ms ease-out, background 120ms ease-out;
+}
+.a-prompt-chip__arrow {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  transition: transform 120ms ease-out, color 120ms ease-out;
+}
+.a-prompt-chip:hover {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+.a-prompt-chip:hover .a-prompt-chip__arrow {
+  color: var(--accent);
+  transform: translateX(2px);
+}
+
+.a-loading__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: var(--sp-2);
+}
+.a-loading__head .a-card__title {
+  margin-bottom: 0;
+}
+.a-loading__list {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.a-loading__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.a-loading__icon {
+  width: 14px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-muted);
+}
+.a-loading__row--loaded .a-loading__icon {
+  color: var(--ok);
+}
+.a-loading__row--failed .a-loading__icon,
+.a-loading__row--failed .a-loading__state {
+  color: var(--danger);
+}
+.a-loading__row--verifying .a-loading__icon,
+.a-loading__row--loading .a-loading__icon {
+  color: var(--accent);
+}
+.a-loading__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.a-loading__size,
+.a-loading__state {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.a-loading__note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: var(--sp-2) 0 0;
+}
+
+.a-ask__reply {
+  display: flex;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.a-ask__reply .a-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.a-report__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.a-report__head .a-report__title {
+  margin: 0;
+}
+.a-report__copy {
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-xs);
+}
+.a-report-tab__actions {
+  margin-top: var(--sp-2);
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.a-timeline__head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  min-height: 28px;
+}
+.a-timeline__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.a-timeline__bar {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: var(--sp-1) 0;
+  background: var(--surface);
+}
+.a-timeline__seg {
+  min-width: 3px;
+}
+.a-timeline__seg--local {
+  background: var(--ok);
+}
+.a-timeline__seg--server {
+  background: var(--accent);
+}
+.a-timeline__details {
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: var(--sp-1);
+}
+.a-timeline__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.a-timeline__inspect {
+  font-size: var(--fs-xs);
+  padding: 0 var(--sp-1);
+  color: var(--accent);
+}
+
+/* Settings redesign (U9) */
+.a-settings__header-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
+  font-weight: 700;
+}
+.a-settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.a-settings__notice {
+  margin: 0;
+  padding: var(--sp-2);
+  border-radius: var(--radius-md);
+  background: var(--warn-bg);
+  color: var(--warn);
+  border: 1px solid var(--warn);
+}
+.a-settings__group {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: var(--sp-3);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.a-settings__group-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+.a-settings__group-title svg {
+  color: var(--text-muted);
+  flex: none;
+}
+.a-field--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin: 0;
+}
+.a-field--stack .a-field__label {
+  flex: none;
+}
+.a-field--toggle {
+  justify-content: space-between;
+  margin: 0;
+}
+.a-field--toggle .a-field__label {
+  flex: none;
+  color: var(--text);
+}
+.a-field__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.a-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--track-bg);
+  padding: 3px;
+  gap: 3px;
+}
+.a-segmented__btn {
+  flex: 1;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.a-segmented__btn--active {
+  background: var(--accent-fill);
+  color: var(--accent-contrast);
+}
+.a-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  transition: background 120ms ease-out;
+}
+.a-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 120ms ease-out;
+}
+.a-switch:checked {
+  background: var(--accent-fill);
+}
+.a-switch:checked::after {
+  transform: translateX(16px);
+}
+.a-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+.a-search svg {
+  position: absolute;
+  left: 8px;
+  pointer-events: none;
+}
+.a-search__input {
+  width: 100%;
+  padding-left: 28px;
+}
+.a-entity-group {
+  margin-bottom: var(--sp-2);
+}
+.a-entity-group__head {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 4px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Redesign Polish (Settings groups, Empty card, Toast, Integrated Token, Sticky Footer)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-mono {
+  font-family: var(--font-mono);
+}
+.a-input--mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.a-divider {
+  height: 1px;
+  background: var(--border);
+  opacity: 0.7;
+}
+.a-toast {
+  position: fixed;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.16);
+  pointer-events: none;
+}
+
+/* Override Settings surface & cards to match the clean 4-card layout */
+.a-settings {
+  background: var(--surface);
+  height: 100vh;
+  overflow: hidden;
+}
+.a-settings__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.a-field__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.a-field__inline .a-input {
+  min-width: 0;
+}
+.a-settings__header-title {
+  margin-right: auto;
+}
+.a-settings__status-pill {
+  flex: none;
+  background: var(--surface);
+}
+.a-settings__group {
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.a-settings__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.a-settings__subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.a-settings__subhead .a-settings__section-title {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.a-link-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.a-link-btn:hover {
+  text-decoration: underline;
+}
+
+.a-token-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.a-token-wrap__input {
+  width: 100%;
+  padding-right: 36px;
+}
+.a-token-wrap__toggle {
+  position: absolute;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+}
+
+.a-entity-group__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+.a-entity-row__state--forced {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.a-settings__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.a-settings__footer .a-settings__actions {
+  margin-top: 0;
+}

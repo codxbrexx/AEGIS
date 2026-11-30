@@ -1,66 +1,89 @@
-// design.md §7.1 step 9 / FR-36 (T-6.12) — the one UI surface for the session's own
-// user-un-redact action. Lists every distinct resolvable ref from the current step's own
-// `redactions[]` (a bare, non-resolvable `⟪ENTITY⟫` has no ref to un-redact at all) with a reason
-// field, since `Session.unredact` records that reason to the ledger — a reason is asked for here,
-// not defaulted, so the audit trail says something a reviewer can actually use.
+// design.md §7.1 step 9 / FR-36 — the one UI surface for the user's own un-redact action, and the
+// only user action that INCREASES what leaves the device. So it is collapsed by default, needs a
+// reason (the ledger records it, so the audit trail says something a reviewer can use), and asks
+// once more before doing it (UI_DESIGN §7.9f).
+//
+// What it records is held in the panel model (`unredacted`), not here, so switching tabs does not
+// make an already un-redacted value look un-redacted-able again.
 
 import { useState } from 'preact/hooks';
 import type { SanitizedContext } from '@aegis/protocol';
+import { Button } from './primitives/Button';
+import { Disclosure } from './primitives/Disclosure';
+import { SealedText } from './primitives/SealedText';
 
 export interface UnredactPanelProps {
   redactions: SanitizedContext['redactions'];
+  /** Refs already un-redacted this session. */
+  unredacted?: readonly string[];
   onUnredact(ref: string, reason: string): void;
 }
 
 const REF_RE = /^⟪[A-Z_]+#\d+⟫$/;
 
-function distinctResolvableRefs(redactions: SanitizedContext['redactions']): { ref: string; entity: string }[] {
-  const seen = new Map<string, string>();
-  for (const r of redactions) {
-    if (r.ref && REF_RE.test(r.ref) && !seen.has(r.ref)) seen.set(r.ref, r.entity);
-  }
-  return [...seen.entries()].map(([ref, entity]) => ({ ref, entity }));
+function distinctResolvableRefs(redactions: SanitizedContext['redactions']): string[] {
+  const seen = new Set<string>();
+  for (const r of redactions) if (r.ref && REF_RE.test(r.ref)) seen.add(r.ref);
+  return [...seen];
 }
 
-export function UnredactPanel({ redactions, onUnredact }: UnredactPanelProps) {
+export function UnredactPanel({ redactions, unredacted = [], onUnredact }: UnredactPanelProps) {
   const refs = distinctResolvableRefs(redactions);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [done, setDone] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   if (refs.length === 0) return null;
 
   return (
-    <div style={{ fontSize: 12, margin: '8px 0', border: '1px solid #ddd', borderRadius: 4, padding: 6 }}>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>Un-redact a region for this session</div>
-      {refs.map(({ ref, entity }) => (
-        <div key={ref} style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '4px 0' }}>
-          <span style={{ flex: '0 0 140px' }}>
-            {entity} {ref}
-          </span>
-          {done.has(ref) ? (
-            <span style={{ color: '#080' }}>un-redacted</span>
-          ) : (
-            <>
-              <input
-                type="text"
-                placeholder="reason"
-                value={reasons[ref] ?? ''}
-                onInput={(e) => setReasons((prev) => ({ ...prev, [ref]: (e.target as HTMLInputElement).value }))}
-                style={{ flex: 1 }}
-              />
-              <button
-                disabled={!(reasons[ref] ?? '').trim()}
-                onClick={() => {
-                  onUnredact(ref, (reasons[ref] ?? '').trim());
-                  setDone((prev) => new Set(prev).add(ref));
-                }}
-              >
-                Un-redact
-              </button>
-            </>
-          )}
-        </div>
-      ))}
-    </div>
+    <Disclosure summary="Un-redact a value for this session">
+      <ul class="a-unredact">
+        {refs.map((ref) => {
+          const done = unredacted.includes(ref);
+          const reason = (reasons[ref] ?? '').trim();
+          return (
+            <li key={ref} class="a-unredact__row" data-ref={ref}>
+              <span class={`a-unredact__label${done ? ' a-unredact__label--done' : ''}`}>
+                <SealedText text={ref} />
+              </span>
+              {done ? (
+                <span class="a-unredact__done">Un-redacted: sent in clear wherever it appears from the next step</span>
+              ) : confirming === ref ? (
+                <div class="a-unredact__confirm" role="group" aria-label="Confirm un-redact">
+                  <p class="a-unredact__warn">From the next step, the real value will be sent to the server wherever it appears. Continue?</p>
+                  <div class="a-card__actions">
+                    <Button variant="secondary" onClick={() => setConfirming(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        onUnredact(ref, reason);
+                        setConfirming(null);
+                      }}
+                    >
+                      Un-redact and send
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    class="a-input"
+                    placeholder="reason"
+                    aria-label={`Reason for un-redacting ${ref}`}
+                    value={reasons[ref] ?? ''}
+                    onInput={(e) => setReasons((prev) => ({ ...prev, [ref]: (e.target as HTMLInputElement).value }))}
+                  />
+                  <Button variant="secondary" disabled={!reason} onClick={() => setConfirming(ref)}>
+                    Un-redact
+                  </Button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Disclosure>
   );
 }

@@ -16,8 +16,3 @@ export function checkForCanaries(bytes: string, canaries: readonly string[]): st
   }
   return null;
 }
-
-/** How many distinct supplied canaries appear in `bytes` (the guard-block card's count). */
-export function countCanaries(bytes: string, canaries: readonly string[]): number {
-  return new Set(canaries.filter((canary) => canary.length > 0 && bytes.includes(canary))).size;
-}

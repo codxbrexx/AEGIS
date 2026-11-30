@@ -17,18 +17,17 @@
 
 :root {
   --bg: #ffffff;
-  --surface: #f7f8fa;
+  --surface: #fafafb;
   --surface-raised: #ffffff;
-  --border: #e2e6eb;
-  --text: #111827;
-  --text-muted: #667085;
-  --accent: #2563eb;
+  --control-bg: #f8fafc;
+  --track-bg: #f1f5f9;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #5b6779;
+  --accent: #063db3;
+  --accent-fill: #0f3484;
   --accent-contrast: #ffffff;
-  /* --ok/--warn/--danger: UI_DESIGN.md §4.1's own light-theme values (#16A34A/#D97706/#DC2626)
-   * fail AA against the backgrounds/pairs they're actually used with here (measured: 3.30:1,
-   * 3.07:1 and 4.41:1 respectively — scripts/check-contrast.ts catches this). Darkened one step
-   * within the same hue (Tailwind's 700 shade of each) to clear 4.5:1 while keeping the same
-   * colour identity; see docs/HISTORY.md for the measured before/after. [A] */
+  /* --ok/--warn/--danger: Tailwind 700 shades to clear WCAG AA 4.5:1 against all backgrounds. */
   --ok: #15803d;
   --warn: #b45309;
   --warn-bg: #fffbeb;
@@ -36,8 +35,8 @@
   --danger-bg: #fef2f2;
   --sealed: #475569;
   --sealed-bg: #f1f5f9;
-  --code-bg: #0b0f14;
-  --code-text: #e5e7eb;
+  --code-bg: #0f172a;
+  --code-text: #e2e8f0;
 
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
@@ -68,19 +67,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #0b0f14;
-    --surface: #131922;
-    --surface-raised: #1a212c;
-    --border: #29313d;
-    --text: #f3f4f6;
-    --text-muted: #98a2b3;
-    --accent: #5b8def;
-    /* Dark text on the light-ish accent, not white: UI_DESIGN.md §4.1's dark accent (#5B8DEF) is
-     * too light for white button text to clear 4.5:1 (measured: 3.23:1). Reusing --bg's own value
-     * as the button-text colour measures 5.95:1 and also keeps --accent itself legible as plain
-     * text on --bg (5.95:1) — the same token pairing this file used before UI_DESIGN.md's palette
-     * update, kept rather than reintroducing the regression. [A] */
-    --accent-contrast: #0b0f14;
+    --bg: #16181d;
+    --surface: #111215;
+    --surface-raised: #16181d;
+    --control-bg: #18181b;
+    --track-bg: #18181b;
+    --border: #27272a;
+    --text: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --accent: #60a5fa;
+    --accent-fill: #2563eb;
+    --accent-contrast: #ffffff;
     --ok: #4ade80;
     --warn: #fbbf24;
     --warn-bg: #2a2110;
@@ -88,20 +85,24 @@
     --danger-bg: #2a1517;
     --sealed: #cbd5e1;
     --sealed-bg: #1e293b;
-    --code-bg: #070a0e;
+    --code-bg: #09090b;
+    --code-text: #e2e8f0;
     --shadow-card: none;
   }
 }
 
 :root[data-theme='dark'] {
-  --bg: #0b0f14;
-  --surface: #131922;
-  --surface-raised: #1a212c;
-  --border: #29313d;
-  --text: #f3f4f6;
-  --text-muted: #98a2b3;
-  --accent: #5b8def;
-  --accent-contrast: #0b0f14;
+  --bg: #16181d;
+  --surface: #111215;
+  --surface-raised: #16181d;
+  --control-bg: #18181b;
+  --track-bg: #18181b;
+  --border: #27272a;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent: #60a5fa;
+  --accent-fill: #2563eb;
+  --accent-contrast: #ffffff;
   --ok: #4ade80;
   --warn: #fbbf24;
   --warn-bg: #2a2110;
@@ -109,7 +110,8 @@
   --danger-bg: #2a1517;
   --sealed: #cbd5e1;
   --sealed-bg: #1e293b;
-  --code-bg: #070a0e;
+  --code-bg: #09090b;
+  --code-text: #e2e8f0;
   --shadow-card: none;
 }
 
@@ -196,21 +198,62 @@ textarea {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  background: var(--surface);
+  overflow-x: hidden;
 }
 
 .a-panel__body {
   padding: var(--sp-3);
   flex: 1;
+  min-width: 0;
+  background: var(--surface);
 }
 
-/* UI_DESIGN §7.1 — Header: 48 px, sticky. Brand left, status/backend/settings right. `min-width: 0`
- * on the status wrapper lets "Server unreachable" ellipsise at 320 px instead of pushing the gear
- * off-screen. */
+/* Slim, subtle scrollbars across the panel, Settings body, entity list, and JSON viewer.
+ * Note: Chromium ignores ::-webkit-scrollbar when scrollbar-width is set, so scrollbar-width
+ * is scoped to Firefox only. */
+@supports (-moz-appearance: none) {
+  html,
+  .a-scroll,
+  .a-entity-list,
+  .a-bytes__json {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+}
+html::-webkit-scrollbar,
+.a-scroll::-webkit-scrollbar,
+.a-entity-list::-webkit-scrollbar,
+.a-bytes__json::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+html::-webkit-scrollbar-track,
+.a-scroll::-webkit-scrollbar-track,
+.a-entity-list::-webkit-scrollbar-track,
+.a-bytes__json::-webkit-scrollbar-track {
+  background: transparent;
+}
+html::-webkit-scrollbar-thumb,
+.a-scroll::-webkit-scrollbar-thumb,
+.a-entity-list::-webkit-scrollbar-thumb,
+.a-bytes__json::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 35%, transparent);
+  border-radius: 999px;
+}
+html::-webkit-scrollbar-thumb:hover,
+.a-scroll::-webkit-scrollbar-thumb:hover,
+.a-entity-list::-webkit-scrollbar-thumb:hover,
+.a-bytes__json::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-muted) 60%, transparent);
+}
+
+/* UI_DESIGN §7.1 — Header: 48 px, sticky. Brand left, status/backend/settings right. */
 .a-header {
   position: sticky;
   top: 0;
   z-index: 10;
-  height: 48px;
+  height: 46px;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
@@ -221,18 +264,54 @@ textarea {
 .a-header__brand {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: var(--fs-xl);
-  line-height: var(--lh-xl);
+  gap: 7px;
+  font-size: var(--fs-lg);
+  line-height: var(--lh-lg);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: -0.02em;
   margin-right: auto;
+}
+.a-header__logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 .a-header__status {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.a-header__status--warn {
+  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.a-header__status--danger {
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.a-header__status--ok .a-status__label {
+  color: var(--ok);
+  font-weight: 600;
+}
+.a-header__status--warn .a-status__label {
+  color: var(--warn);
+  font-weight: 600;
+}
+.a-header__status--danger .a-status__label {
+  color: var(--danger);
+  font-weight: 600;
 }
 /* The backend pill and gear never shrink or wrap — at 360 px with "Server unreachable" it was the
  * pill that gave way first ("Not / loaded" on two lines). The status text ellipsises instead. */
@@ -294,14 +373,18 @@ textarea {
   align-items: center;
   justify-content: center;
   gap: var(--sp-1);
-  min-height: 32px;
-  min-width: 32px;
+  min-height: 30px;
+  min-width: 30px;
   padding: 0 var(--sp-3);
-  border-radius: var(--radius-md);
+  border-radius: 6px;
   border: 1px solid transparent;
   cursor: pointer;
   font-size: var(--fs-md);
   font-weight: 600;
+  transition: background 120ms ease-out, border-color 120ms ease-out, transform 80ms ease-out;
+}
+.a-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 .a-btn:disabled {
   cursor: not-allowed;
@@ -309,8 +392,11 @@ textarea {
 }
 
 .a-btn--primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-contrast);
+}
+.a-btn--primary:disabled {
+  opacity: 0.6;
 }
 .a-btn--secondary {
   background: var(--surface-raised);
@@ -349,7 +435,7 @@ textarea {
 
 .a-card {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 10px;
   padding: var(--sp-3);
   margin: var(--sp-2) 0;
   background: var(--surface-raised);
@@ -536,7 +622,10 @@ textarea {
 .a-tabs {
   display: flex;
   border-bottom: 1px solid var(--border);
-  gap: var(--sp-1);
+  gap: var(--sp-3);
+  background: var(--bg);
+  margin: 0 calc(var(--sp-3) * -1);
+  padding: 0 var(--sp-3);
 }
 .a-tabs__tab {
   background: transparent;
@@ -611,8 +700,8 @@ textarea {
   min-height: 32px;
   padding: 0 var(--sp-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  border-radius: 7px;
+  background: var(--control-bg);
   color: var(--text);
 }
 
@@ -621,7 +710,8 @@ textarea {
   overflow: auto;
   border: 1px solid var(--border);
   padding: var(--sp-1);
-  border-radius: var(--radius-sm);
+  border-radius: 8px;
+  background: var(--control-bg);
 }
 .a-entity-row {
   display: flex;
@@ -647,16 +737,36 @@ textarea {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * Task bar
+ * Task bar / Elevated Composer
  * --------------------------------------------------------------------------------------------- */
 
 .a-taskbar {
-  display: flex;
-  gap: var(--sp-2);
-  padding: var(--sp-2) 0;
+  padding: var(--sp-1) 0 var(--sp-2);
 }
-.a-taskbar .a-input {
+.a-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  transition: border-color 120ms ease-out, background 120ms ease-out, box-shadow 120ms ease-out;
+}
+.a-composer:focus-within {
+  background: var(--surface-raised);
+  border-color: var(--accent-fill);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 20%, transparent);
+}
+.a-composer__input {
   flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.a-composer__input:focus-visible {
+  outline: 2px solid transparent;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -1256,25 +1366,40 @@ textarea {
 
 .a-idle__prompts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
   margin-top: var(--sp-2);
 }
 .a-prompt-chip {
-  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+  background: var(--surface-raised);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-xs);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
   color: var(--text);
   cursor: pointer;
-  min-height: 28px;
-  transition: border-color 140ms ease-out, background 140ms ease-out;
+  min-height: 30px;
+  transition: border-color 120ms ease-out, background 120ms ease-out;
+}
+.a-prompt-chip__arrow {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  transition: transform 120ms ease-out, color 120ms ease-out;
 }
 .a-prompt-chip:hover {
   border-color: var(--accent);
-  background: var(--surface-raised);
+  background: var(--bg);
+}
+.a-prompt-chip:hover .a-prompt-chip__arrow {
+  color: var(--accent);
+  transform: translateX(2px);
 }
 
 .a-loading__head {
@@ -1448,21 +1573,26 @@ textarea {
 }
 .a-settings__group {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 10px;
   padding: var(--sp-3);
-  background: var(--surface);
+  background: var(--surface-raised);
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
 }
 .a-settings__group-title {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-sm);
   line-height: var(--lh-sm);
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: var(--text);
+}
+.a-settings__group-title svg {
   color: var(--text-muted);
+  flex: none;
 }
 .a-field--stack {
   flex-direction: column;
@@ -1489,17 +1619,17 @@ textarea {
 .a-segmented {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  padding: 2px;
-  gap: 2px;
+  border-radius: 8px;
+  background: var(--track-bg);
+  padding: 3px;
+  gap: 3px;
 }
 .a-segmented__btn {
   flex: 1;
-  min-height: 30px;
+  min-height: 28px;
   padding: 0 var(--sp-2);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   font-size: var(--fs-sm);
@@ -1507,34 +1637,34 @@ textarea {
   cursor: pointer;
 }
 .a-segmented__btn--active {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-contrast);
 }
 .a-switch {
   appearance: none;
   -webkit-appearance: none;
-  width: 36px;
-  height: 20px;
+  width: 34px;
+  height: 18px;
   border-radius: 999px;
   background: var(--border);
   position: relative;
   cursor: pointer;
   flex: none;
-  transition: background 140ms ease-out;
+  transition: background 120ms ease-out;
 }
 .a-switch::after {
   content: '';
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: var(--surface-raised);
-  transition: transform 140ms ease-out;
+  background: #ffffff;
+  transition: transform 120ms ease-out;
 }
 .a-switch:checked {
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 .a-switch:checked::after {
   transform: translateX(16px);
@@ -1562,4 +1692,142 @@ textarea {
   font-weight: 700;
   letter-spacing: 0.04em;
   padding: 2px 4px;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Redesign Polish (Settings groups, Empty card, Toast, Integrated Token, Sticky Footer)
+ * --------------------------------------------------------------------------------------------- */
+
+.a-mono {
+  font-family: var(--font-mono);
+}
+.a-input--mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.a-divider {
+  height: 1px;
+  background: var(--border);
+  opacity: 0.7;
+}
+.a-toast {
+  position: fixed;
+  bottom: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.16);
+  pointer-events: none;
+}
+
+/* Override Settings surface & cards to match the clean 4-card layout */
+.a-settings {
+  background: var(--surface);
+  height: 100vh;
+  overflow: hidden;
+}
+.a-settings__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.a-field__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+.a-field__inline .a-input {
+  min-width: 0;
+}
+.a-settings__header-title {
+  margin-right: auto;
+}
+.a-settings__status-pill {
+  flex: none;
+  background: var(--surface);
+}
+.a-settings__group {
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-card);
+}
+.a-settings__group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.a-settings__subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.a-settings__subhead .a-settings__section-title {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+.a-link-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.a-link-btn:hover {
+  text-decoration: underline;
+}
+
+.a-token-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.a-token-wrap__input {
+  width: 100%;
+  padding-right: 36px;
+}
+.a-token-wrap__toggle {
+  position: absolute;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+}
+
+.a-entity-group__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+.a-entity-row__state--forced {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.a-settings__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.a-settings__footer .a-settings__actions {
+  margin-top: 0;
 }

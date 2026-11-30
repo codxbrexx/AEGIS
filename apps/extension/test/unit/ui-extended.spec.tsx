@@ -139,8 +139,10 @@ describe('Settings redesign (U9)', () => {
     expect(el.textContent).not.toContain('EMAIL');
 
     // Change Theme to Dark -> triggers dirty state -> Close asks Discard?
+    expect(el.querySelector('.a-settings__status-pill')?.textContent).toContain('Saved');
     const darkBtn = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Dark')!;
     act(() => darkBtn.click());
+    expect(el.querySelector('.a-settings__status-pill')?.textContent).toContain('Unsaved changes');
     const closeBtn = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Close')!;
     act(() => closeBtn.click());
     expect(onClose).not.toHaveBeenCalled();

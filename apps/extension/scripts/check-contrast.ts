@@ -21,6 +21,7 @@ interface Theme {
   text: string;
   textMuted: string;
   accent: string;
+  accentFill: string;
   accentContrast: string;
   ok: string;
   warn: string;
@@ -33,18 +34,16 @@ interface Theme {
   codeText: string;
 }
 
-// Mirrors style.css's `:root` (light) block. `ok`/`warn`/`danger` are one shade darker than
-// UI_DESIGN.md §4.1's own table values — that table's literal values measure below 4.5:1 against
-// the backgrounds they're actually paired with (this script is what caught it); see style.css's
-// own comment on these three tokens for the measured before/after.
+// Mirrors style.css's `:root` (light) block.
 const LIGHT: Theme = {
   bg: '#FFFFFF',
-  surface: '#F7F8FA',
+  surface: '#FAFAFB',
   surfaceRaised: '#FFFFFF',
-  border: '#E2E6EB',
-  text: '#111827',
-  textMuted: '#667085',
+  border: '#E2E8F0',
+  text: '#0F172A',
+  textMuted: '#5B6779',
   accent: '#2563EB',
+  accentFill: '#2563EB',
   accentContrast: '#FFFFFF',
   ok: '#15803D',
   warn: '#B45309',
@@ -53,22 +52,21 @@ const LIGHT: Theme = {
   dangerBg: '#FEF2F2',
   sealed: '#475569',
   sealedBg: '#F1F5F9',
-  codeBg: '#0B0F14',
-  codeText: '#E5E7EB',
+  codeBg: '#0F172A',
+  codeText: '#E2E8F0',
 };
 
-// Mirrors style.css's `prefers-color-scheme: dark` / `[data-theme="dark"]` block. `accentContrast`
-// is the dark `bg` colour, not white — UI_DESIGN.md §4.1's dark `accent` (#5B8DEF) is too light
-// for white button text to clear 4.5:1; see style.css's comment on `--accent-contrast`.
+// Mirrors style.css's `prefers-color-scheme: dark` / `[data-theme="dark"]` block.
 const DARK: Theme = {
-  bg: '#0B0F14',
-  surface: '#131922',
-  surfaceRaised: '#1A212C',
-  border: '#29313D',
-  text: '#F3F4F6',
-  textMuted: '#98A2B3',
-  accent: '#5B8DEF',
-  accentContrast: '#0B0F14',
+  bg: '#16181D',
+  surface: '#111215',
+  surfaceRaised: '#16181D',
+  border: '#27272A',
+  text: '#F4F4F5',
+  textMuted: '#A1A1AA',
+  accent: '#60A5FA',
+  accentFill: '#2563EB',
+  accentContrast: '#FFFFFF',
   ok: '#4ADE80',
   warn: '#FBBF24',
   warnBg: '#2A2110',
@@ -76,8 +74,8 @@ const DARK: Theme = {
   dangerBg: '#2A1517',
   sealed: '#CBD5E1',
   sealedBg: '#1E293B',
-  codeBg: '#070A0E',
-  codeText: '#E5E7EB',
+  codeBg: '#09090B',
+  codeText: '#E2E8F0',
 };
 
 const AA_NORMAL_TEXT = 4.5;
@@ -115,7 +113,7 @@ const PAIRS: Pair[] = [
   { label: 'body text on a raised card', fg: 'text', bg: 'surfaceRaised' },
   { label: 'muted text on page background', fg: 'textMuted', bg: 'bg' },
   { label: 'muted text on a raised card', fg: 'textMuted', bg: 'surfaceRaised' },
-  { label: 'primary button label on accent fill', fg: 'accentContrast', bg: 'accent' },
+  { label: 'primary button label on accent fill', fg: 'accentContrast', bg: 'accentFill' },
   { label: 'accent text (e.g. active tab) on page background', fg: 'accent', bg: 'bg' },
   { label: 'ok status text on page background', fg: 'ok', bg: 'bg' },
   { label: 'warn card title on warn card background', fg: 'warn', bg: 'warnBg' },

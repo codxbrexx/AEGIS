@@ -1,7 +1,7 @@
 // UI_DESIGN §9 / phase_ui_panel.md U9 — Settings view.
-// Grouped into Connection, On-device models, Privacy, and Display. Includes segmented controls,
-// token show/hide, Test connection, sensitivity-grouped entity search, Theme, Projector mode,
-// live-task hint, and an unsaved-changes discard prompt.
+// Grouped into Connection, On-device models, Privacy, and Display with sticky header & footer,
+// saved/unsaved pill, integrated token show/hide, Test connection, sensitivity-grouped entity
+// search with override counter + reset, Theme, Projector mode, live-task hint, and discard guard.
 
 import { useEffect, useState } from 'preact/hooks';
 import { defaultPolicy } from '@aegis/policy';
@@ -9,10 +9,11 @@ import type { EntityType } from '@aegis/recognizers';
 import type { GatewayHealth } from '../host/egress/gateway-client';
 import type { AlwaysRedactMap, BackendPref, NerProfile, Settings as SettingsValue, ThemePref } from '../host/settings/store';
 import { SENSITIVITY_ORDER, type SensitivityClass } from './format';
-import { ChevronIcon, EyeIcon, SearchIcon } from './icons';
+import { ChevronIcon, ChipIcon, EyeIcon, EyeOffIcon, LockIcon, SearchIcon, ServerIcon, SunIcon } from './icons';
 import { Button } from './primitives/Button';
 import { IconButton } from './primitives/IconButton';
 import { StatusDot, type StatusTone } from './primitives/StatusDot';
+import { applyDisplaySettings } from './theme';
 
 export interface SettingsProps {
   value: SettingsValue;
@@ -67,6 +68,17 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const dirty = !areSettingsEqual(draft, value);
+  const overrideCount = Object.values(draft.alwaysRedact).filter(Boolean).length;
+
+  // Live-preview theme and projector mode immediately as the user toggles them in Settings.
+  useEffect(() => {
+    applyDisplaySettings(draft.theme, draft.projectorMode);
+  }, [draft.theme, draft.projectorMode]);
+
+  function cancelAndClose(): void {
+    applyDisplaySettings(value.theme, value.projectorMode);
+    onClose();
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -92,12 +104,17 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
     set('alwaysRedact', next);
   }
 
+  function resetOverrides(): void {
+    setConfirmDiscard(false);
+    set('alwaysRedact', {});
+  }
+
   function handleBack(): void {
     if (dirty && !confirmDiscard) {
       setConfirmDiscard(true);
       return;
     }
-    onClose();
+    cancelAndClose();
   }
 
   async function runConnectionTest(): Promise<void> {
@@ -135,14 +152,17 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
       <header class="a-header">
         <IconButton icon={<ChevronIcon pointing="left" />} label="Back to panel" onClick={handleBack} />
         <h3 class="a-settings__header-title">Settings</h3>
+        <span class={`a-pill a-settings__status-pill ${dirty ? 'a-pill--warn' : 'a-pill--ok'}`}>
+          <StatusDot tone={dirty ? 'warn' : 'ok'}>{dirty ? 'Unsaved changes' : 'Saved'}</StatusDot>
+        </span>
       </header>
 
-      <div class="a-panel__body a-settings__body">
+      <div class="a-panel__body a-settings__body a-scroll">
         {confirmDiscard && (
           <div class="a-card a-card--warn" role="alert">
             <p class="a-card__body">Discard unsaved changes?</p>
             <div class="a-card__actions">
-              <Button variant="danger" onClick={onClose}>
+              <Button variant="danger" onClick={cancelAndClose}>
                 Discard
               </Button>
               <Button variant="secondary" onClick={() => setConfirmDiscard(false)}>
@@ -159,7 +179,17 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
         )}
 
         <section class="a-settings__group">
-          <h4 class="a-settings__group-title">Connection</h4>
+          <div class="a-settings__group-head">
+            <h4 class="a-settings__group-title">
+              <ServerIcon size={14} />
+              <span>Connection</span>
+            </h4>
+            {testState !== 'idle' && testState !== 'testing' && (
+              <span class={`a-pill a-pill--${HEALTH_TEST_VIEW[testState].tone}`}>
+                <StatusDot tone={HEALTH_TEST_VIEW[testState].tone}>{HEALTH_TEST_VIEW[testState].text}</StatusDot>
+              </span>
+            )}
+          </div>
 
           <div class="a-field a-field--stack">
             <label class="a-field__label" for="settings-server-url">
@@ -178,7 +208,7 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
                 onBlur={() => {
                   if (!isValidUrl(draft.serverUrl)) setUrlError('Enter a valid http:// or https:// URL.');
                 }}
-                class="a-input"
+                class="a-input a-input--mono"
               />
               {onTestConnection && (
                 <Button variant="secondary" onClick={runConnectionTest} disabled={testState === 'testing'}>
@@ -187,27 +217,23 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
               )}
             </div>
             {urlError && <span class="a-field__hint a-text-danger">{urlError}</span>}
-            {testState !== 'idle' && testState !== 'testing' && (
-              <span class="a-field__hint">
-                <StatusDot tone={HEALTH_TEST_VIEW[testState].tone}>{HEALTH_TEST_VIEW[testState].text}</StatusDot>
-              </span>
-            )}
           </div>
 
           <div class="a-field a-field--stack">
             <label class="a-field__label" for="settings-access-token">
               Access token
             </label>
-            <div class="a-field__inline">
+            <div class="a-token-wrap">
               <input
                 id="settings-access-token"
                 type={showToken ? 'text' : 'password'}
                 value={draft.accessToken}
                 onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
-                class="a-input"
+                class="a-input a-input--mono a-token-wrap__input"
               />
               <IconButton
-                icon={<EyeIcon />}
+                class="a-token-wrap__toggle"
+                icon={showToken ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
                 label={showToken ? 'Hide token' : 'Show token'}
                 aria-pressed={showToken}
                 onClick={() => setShowToken((v) => !v)}
@@ -217,12 +243,13 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
         </section>
 
         <section class="a-settings__group">
-          <h4 class="a-settings__group-title">On-device models</h4>
+          <h4 class="a-settings__group-title">
+            <ChipIcon size={14} />
+            <span>On-device models</span>
+          </h4>
 
           <div class="a-field a-field--stack">
-            <label class="a-field__label" for="settings-backend">
-              Backend
-            </label>
+            <label class="a-field__label">Backend</label>
             <div class="a-segmented" role="group" aria-label="Backend">
               {(['auto', 'webgpu', 'wasm'] as const satisfies readonly BackendPref[]).map((opt) => (
                 <button
@@ -240,9 +267,7 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
           </div>
 
           <div class="a-field a-field--stack">
-            <label class="a-field__label" for="settings-ner-profile">
-              NER profile
-            </label>
+            <label class="a-field__label">NER profile</label>
             <div class="a-segmented" role="group" aria-label="NER profile">
               {(['S', 'L'] as const satisfies readonly NerProfile[]).map((opt) => (
                 <button
@@ -261,7 +286,15 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
         </section>
 
         <section class="a-settings__group">
-          <h4 class="a-settings__group-title">Privacy</h4>
+          <div class="a-settings__group-head">
+            <h4 class="a-settings__group-title">
+              <LockIcon size={14} />
+              <span>Privacy</span>
+            </h4>
+            <span class="a-text-xs a-text-muted a-mono">
+              {overrideCount} {overrideCount === 1 ? 'override' : 'overrides'}
+            </span>
+          </div>
 
           <div class="a-field">
             <label class="a-field__label" for="settings-policy">
@@ -272,7 +305,14 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             </select>
           </div>
 
-          <div class="a-settings__section-title">Per-type redaction policy</div>
+          <div class="a-settings__subhead">
+            <span class="a-settings__section-title">Per-type redaction policy</span>
+            {overrideCount > 0 && (
+              <button type="button" class="a-link-btn" onClick={resetOverrides}>
+                Reset
+              </button>
+            )}
+          </div>
           <div class="a-search">
             <SearchIcon size={14} />
             <input
@@ -284,13 +324,16 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
               onInput={(e) => setEntityQuery((e.target as HTMLInputElement).value)}
             />
           </div>
-          <div class="a-entity-list">
+          <div class="a-entity-list a-scroll">
             {SENSITIVITY_ORDER.map((cls) => {
               const items = groupedEntities.get(cls) ?? [];
               if (items.length === 0) return null;
               return (
                 <div key={cls} class="a-entity-group">
-                  <div class={`a-entity-group__head a-summary__class--${cls.toLowerCase()}`}>{cls}</div>
+                  <div class="a-entity-group__bar">
+                    <span class={`a-entity-group__head a-summary__class--${cls.toLowerCase()}`}>{cls}</span>
+                    <span class="a-text-xs a-text-muted a-mono">{items.length}</span>
+                  </div>
                   {items.map((entity) => (
                     <div key={entity} class="a-entity-row">
                       <input
@@ -299,10 +342,12 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
                         checked={draft.alwaysRedact[entity] === true}
                         onChange={(e) => setAlwaysRedact(entity, (e.target as HTMLInputElement).checked)}
                       />
-                      <label for={`settings-always-redact-${entity}`} class="a-entity-row__label">
+                      <label for={`settings-always-redact-${entity}`} class="a-entity-row__label a-mono">
                         {entity}
                       </label>
-                      <span class="a-entity-row__state">{draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}</span>
+                      <span class={`a-entity-row__state${draft.alwaysRedact[entity] ? ' a-entity-row__state--forced' : ''}`}>
+                        {draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -312,7 +357,10 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
         </section>
 
         <section class="a-settings__group">
-          <h4 class="a-settings__group-title">Display</h4>
+          <h4 class="a-settings__group-title">
+            <SunIcon size={14} />
+            <span>Display</span>
+          </h4>
 
           <div class="a-field a-field--stack">
             <span class="a-field__label">Theme</span>
@@ -331,6 +379,8 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             </div>
           </div>
 
+          <div class="a-divider" />
+
           <div class="a-field a-field--toggle">
             <div>
               <label class="a-field__label" for="settings-projector-mode">
@@ -348,6 +398,8 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             />
           </div>
 
+          <div class="a-divider" />
+
           <div class="a-field a-field--toggle">
             <label class="a-field__label" for="settings-show-raw-payload">
               Show raw payload
@@ -361,6 +413,8 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
               onChange={(e) => set('showRawPayload', (e.target as HTMLInputElement).checked)}
             />
           </div>
+
+          <div class="a-divider" />
 
           <div class="a-field a-field--toggle">
             <div>
@@ -379,7 +433,9 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             />
           </div>
         </section>
+      </div>
 
+      <footer class="a-settings__footer">
         <div class="a-settings__actions">
           <Button variant="primary" onClick={handleSave}>
             Save
@@ -388,7 +444,7 @@ export function Settings({ value, entityTypes, taskRunning = false, onTestConnec
             Close
           </Button>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }

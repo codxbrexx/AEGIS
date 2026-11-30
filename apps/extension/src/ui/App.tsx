@@ -28,6 +28,7 @@ export interface AppProps extends StatusActions {
   modelsLoadedMB: number | null;
   memory: MemoryReading | null;
   showRawPayload: boolean;
+  toastMessage?: string | null;
   onStart: (task: string) => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -137,7 +138,12 @@ export function App(props: AppProps) {
         <StatusZone model={model} slot="pinned" actions={actions} />
       </div>
 
-      <div class="a-panel__body">
+      <div class="a-panel__body a-scroll">
+        {props.toastMessage && (
+          <div class="a-toast" role="status">
+            {props.toastMessage}
+          </div>
+        )}
         <div class="a-sr-only" aria-live="polite" aria-atomic="true">
           {announcement}
         </div>

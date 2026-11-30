@@ -31,16 +31,18 @@ export function Header({ health, backend, onOpenSettings }: HeaderProps) {
   return (
     <header class="a-header">
       <span class="a-header__brand">
-        <ShieldIcon size={20} />
+        <span class="a-header__logo" aria-hidden="true">
+          <ShieldIcon size={14} />
+        </span>
         AEGIS
       </span>
-      <span class="a-header__status" role="status" title={view.label}>
+      <span class={`a-header__status a-header__status--${view.tone}`} role="status" title={view.label}>
         <StatusDot tone={view.tone}>{view.label}</StatusDot>
       </span>
       <Tooltip text="Vision models run on your GPU (WebGPU) or CPU (WASM). Both stay on this device.">
         <Pill tone={backend === null ? 'muted' : 'ok'}>{backend === null ? 'Not loaded' : BACKEND_LABEL[backend]}</Pill>
       </Tooltip>
-      <IconButton icon={<GearIcon />} label="Settings" onClick={onOpenSettings} />
+      <IconButton icon={<GearIcon size={17} />} label="Settings" onClick={onOpenSettings} />
     </header>
   );
 }

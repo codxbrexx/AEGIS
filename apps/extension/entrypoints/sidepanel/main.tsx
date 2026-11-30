@@ -171,6 +171,7 @@ function App() {
   const [memory, setMemory] = useState<MemoryReading | null>(null);
   const [settings, setSettings] = useState<SettingsValue>(() => defaultSettings(GATEWAY_URL, GATEWAY_TOKEN));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   // Bumped on every Settings save so the header re-checks the server immediately even when the URL
   // and token are unchanged (phase_ui_panel.md §5.5).
   const [settingsSavedAt, setSettingsSavedAt] = useState(0);
@@ -206,6 +207,12 @@ function App() {
   useEffect(() => {
     applyDisplaySettings(settings.theme, settings.projectorMode);
   }, [settings.theme, settings.projectorMode]);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const id = setTimeout(() => setToastMessage(null), 2200);
+    return () => clearTimeout(id);
+  }, [toastMessage]);
 
   useEffect(() => {
     storeTab(model.activeTab);
@@ -438,6 +445,7 @@ function App() {
           saveSettings(browser.storage.local, next);
           setSettingsSavedAt(Date.now());
           setSettingsOpen(false);
+          setToastMessage('Settings saved');
         }}
         onClose={() => setSettingsOpen(false)}
       />
@@ -452,6 +460,7 @@ function App() {
       modelsLoadedMB={modelsLoadedMB}
       memory={memory}
       showRawPayload={settings.showRawPayload || settings.projectorMode}
+      toastMessage={toastMessage}
       onStart={handleStart}
       onStop={handleStop}
       onOpenSettings={() => setSettingsOpen(true)}

@@ -3,6 +3,7 @@
 // the session finishes cancelling.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { PlayIcon, StopIcon } from './icons';
 import { Button } from './primitives/Button';
 
 export interface TaskInputProps {
@@ -47,31 +48,33 @@ export function TaskInput({ running, disabled, initialValue = '', onStart, onSto
 
   return (
     <div class="a-taskbar">
-      <input
-        ref={inputRef}
-        type="text"
-        value={task}
-        disabled={running || disabled}
-        placeholder="e.g. log in and submit the form"
-        onInput={(e) => setTask((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            runTask();
-          }
-        }}
-        class="a-input"
-        aria-label="Task"
-      />
-      {running ? (
-        <Button variant="danger" disabled={stopping} onClick={stopTask} aria-label="Stop task">
-          {stopping ? 'Stopping…' : 'Stop'}
-        </Button>
-      ) : (
-        <Button variant="primary" onClick={runTask} disabled={disabled || task.trim().length === 0} aria-label="Run task">
-          Run
-        </Button>
-      )}
+      <div class="a-composer">
+        <input
+          ref={inputRef}
+          type="text"
+          value={task}
+          disabled={running || disabled}
+          placeholder="e.g. log in and submit the form"
+          onInput={(e) => setTask((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              runTask();
+            }
+          }}
+          class="a-input a-composer__input"
+          aria-label="Task"
+        />
+        {running ? (
+          <Button variant="danger" disabled={stopping} onClick={stopTask} aria-label="Stop task">
+            <StopIcon size={11} /><span>{stopping ? 'Stopping…' : 'Stop'}</span>
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={runTask} disabled={disabled || task.trim().length === 0} aria-label="Run task">
+            <PlayIcon size={11} /><span>Run</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

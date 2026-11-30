@@ -132,7 +132,8 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
             <div class="a-idle__prompts" aria-label="Example tasks">
               {EXAMPLE_PROMPTS.map((prompt) => (
                 <button key={prompt} type="button" class="a-prompt-chip" onClick={() => actions.onSelectPrompt!(prompt)}>
-                  {prompt}
+                  <span>{prompt}</span>
+                  <span class="a-prompt-chip__arrow" aria-hidden="true">→</span>
                 </button>
               ))}
             </div>

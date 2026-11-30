@@ -3,6 +3,7 @@
 
 import { computeAccessibleName } from './accname';
 import { classifyChannelD, type ChannelDSignal } from '../detect/channel-d';
+import { classifyFieldSemantics, visualCaption, type FieldSemantics } from '../detect/field-semantics';
 import { classifyProtected } from '../detect/protected';
 import { isCaptchaElement } from '../detect/captcha';
 import { boxFromRect, readBoxesInOnePass, type Box } from './geometry';
@@ -87,16 +88,23 @@ export interface ExtractOptions {
   isVolatile?: (el: Element) => boolean;
 }
 
+// A contenteditable editor (Gmail's message body) has no `value`: its text is its content. Only
+// the length is kept. Without it a box the agent had already typed into looked empty, and the
+// model typed the same reply again on every step.
+function editableTextLen(el: Element): number {
+  return el instanceof HTMLElement && el.isContentEditable ? (el.textContent ?? '').trim().length : 0;
+}
+
 function computeHasValue(el: Element): boolean {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value.length > 0;
   if (el instanceof HTMLSelectElement) return el.value.length > 0;
-  return false;
+  return editableTextLen(el) > 0;
 }
 
 function computeValueLen(el: Element): number {
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value.length;
   if (el instanceof HTMLSelectElement) return el.value.length;
-  return 0;
+  return editableTextLen(el);
 }
 
 function computeState(el: Element, occluded: boolean, isVolatile: (el: Element) => boolean): RawScreenNodeState {
@@ -134,9 +142,9 @@ function isMaskedCss(el: Element): boolean {
  * downstream that a refactor could bypass, because the string is never bound to a variable here
  * in the first place.
  */
-function computeField(el: Element): RawScreenNodeField | undefined {
+function computeField(el: Element, semantics: FieldSemantics | undefined): RawScreenNodeField | undefined {
   if (el instanceof HTMLInputElement) {
-    const protectedClass = classifyProtected(el);
+    const protectedClass = classifyProtected(el, semantics);
     const autocomplete = el.getAttribute('autocomplete') ?? undefined;
     const inputmode = el.getAttribute('inputmode') ?? undefined;
     const maskedCss = isMaskedCss(el);
@@ -146,7 +154,7 @@ function computeField(el: Element): RawScreenNodeField | undefined {
     return { inputType: el.type, autocomplete, inputmode, maskedCss, valueRead: true, value: el.value };
   }
   if (el instanceof HTMLTextAreaElement) {
-    const protectedClass = classifyProtected(el);
+    const protectedClass = classifyProtected(el, semantics);
     const autocomplete = el.getAttribute('autocomplete') ?? undefined;
     if (protectedClass) {
       return { inputType: 'textarea', autocomplete, maskedCss: false, valueRead: false };
@@ -198,7 +206,7 @@ export function extractScreenGraph(
     const box = boxes.get(el);
     if (!box || !isVisible(el, box, viewport)) continue;
     const role = computeRole(el);
-    const name = computeAccessibleName(el);
+    const name = computeAccessibleName(el) || visualCaption(el);
     pending.push({
       el,
       box,
@@ -215,6 +223,9 @@ export function extractScreenGraph(
   const nodes: RawScreenNode[] = pending.map((p) => {
     const id = identity.resolveId(p.el, p.key);
     elements.set(id, p.el);
+    // Computed once per field and shared: `computeField`'s protected-value decision and Channel D
+    // must agree on what the field is.
+    const semantics = classifyFieldSemantics(p.el);
     return {
       id,
       key: p.key,
@@ -225,14 +236,14 @@ export function extractScreenGraph(
       z: computeStackingRank(p.el, p.box),
       state: computeState(p.el, p.occluded, isVolatile),
       affordances: computeAffordances(p.el, p.role),
-      field: computeField(p.el),
+      field: computeField(p.el, semantics),
       container: containerResolver.resolve(p.el),
       textRuns: [],
       // T-6.13 (FR-8): `classifyChannelD` only ever looks at form fields (a CAPTCHA widget is a
       // plain div/iframe, never one), so a real widget falls through to this check — a non-form
       // Channel D signal with no "value" to read, the same `presence`-only shape PASSWORD/OTP
       // already use for the identical reason (nothing to mint, only something to flag).
-      domSignal: classifyChannelD(p.el, p.name) ?? (isCaptchaElement(p.el) ? { entity: 'CAPTCHA', score: 1.0, valueRead: false } : undefined),
+      domSignal: classifyChannelD(p.el, semantics) ?? (isCaptchaElement(p.el) ? { entity: 'CAPTCHA', score: 1.0, valueRead: false } : undefined),
       tagName: p.el.tagName,
     };
   });

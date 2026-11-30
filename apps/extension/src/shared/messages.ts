@@ -17,6 +17,10 @@ export interface WireChannelDSignal {
   entity: EntityType;
   score: number;
   valueRead: boolean;
+  /** Other entities the field's own label names ("Email / Mobile") — see `ChannelDSignal`. */
+  alternatives?: EntityType[];
+  /** Closed-vocabulary name of the evidence that decided `entity` (never page text). */
+  source?: string;
 }
 
 /** design.md §5.5/§3.2 — free text on the page, distinct from field values (T-3.10's NER input,
@@ -27,6 +31,9 @@ export interface WireTextRun {
   text: string;
   /** T-6.7 — see `content/detect/spans.ts`'s `TextRun.volatile` doc comment. */
   volatile?: boolean;
+  /** The entity the run's DOM-associated label names (`<dt>Mobile</dt><dd>…</dd>`), so the value
+   * is redacted by what it IS, whatever its format. See `spans.ts`'s `labelEntityFor`. */
+  labelEntity?: EntityType;
 }
 
 export interface WireScreenNodeState {
@@ -86,7 +93,11 @@ export type PreflightFailureReason =
   | 'DISABLED'
   | 'CONTAINER_MISMATCH'
   | 'LEASE_EXPIRED'
-  | 'NODE_VOLATILE';
+  | 'NODE_VOLATILE'
+  /** The content script threw while handling the action: reported, never left unanswered. */
+  | 'INTERNAL_ERROR'
+  /** `find`: the text is not in the page. */
+  | 'NOT_FOUND';
 
 export interface WireActionExpect {
   role?: string;
@@ -100,7 +111,14 @@ export type WireAction =
   | { op: 'type'; node: string; text: string; clearFirst?: boolean; expect?: WireActionExpect }
   | { op: 'select'; node: string; option: string; expect?: WireActionExpect }
   | { op: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; amount?: 'small' | 'page' | 'end'; node?: string }
-  | { op: 'click_point'; x: number; y: number; label: string };
+  | { op: 'click_point'; x: number; y: number; label: string }
+  | { op: 'press_key'; key: PressKey; node?: string }
+  | { op: 'hover'; node: string }
+  | { op: 'double_click'; node: string; expect?: WireActionExpect }
+  | { op: 'find'; text: string };
+
+/** The protocol's `press_key` keys (action-plan.schema.json). */
+export type PressKey = 'Enter' | 'Tab' | 'Escape' | 'Backspace' | 'Delete' | 'Space' | 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown' | 'Home' | 'End';
 
 export interface DispatchActionMessage {
   type: 'dispatch-action';
@@ -108,36 +126,21 @@ export interface DispatchActionMessage {
   action: WireAction;
 }
 
-/** phase_ui_panel.md §5.6 (U7) — outline the target of an action awaiting confirmation. A closed
- * vocabulary on purpose: the content script builds the label from `verb` itself, so no free text
- * crosses the port. Exactly one of `nodeId` (an element target) or `point` (`click_point`). */
-export type OverlayVerb = 'click' | 'type' | 'select' | 'scroll';
-export interface OverlayTargetMessage {
-  type: 'overlay-target';
-  verb: OverlayVerb;
-  nodeId?: string;
-  point?: { x: number; y: number };
+/** Wait until the page is visually complete (see content/observe/ready.ts), at most `maxMs`. */
+export interface AwaitReadyMessage {
+  type: 'await-ready';
+  requestId: string;
+  maxMs: number;
 }
 
-/** UI_DESIGN §8.2 (U10, U.30) — optional debug boxes drawn over redacted and unanalysed regions. */
-export interface DebugOverlayBox {
-  box: [number, number, number, number];
-  label: string;
-  kind: 'redacted' | 'unanalysed';
+/** On-screen rectangles of character spans of text runs (see content/detect/spans.ts). */
+export interface MeasureSpansMessage {
+  type: 'measure-spans';
+  requestId: string;
+  spans: { runId: string; start: number; end: number }[];
 }
 
-export interface OverlayDebugMessage {
-  type: 'overlay-debug';
-  boxes: DebugOverlayBox[];
-}
-
-export type HostToContentMessage =
-  | { type: 'extract' }
-  | DispatchActionMessage
-  | { type: 'ping' }
-  | OverlayTargetMessage
-  | OverlayDebugMessage
-  | { type: 'overlay-clear' };
+export type HostToContentMessage = { type: 'extract'; fullText?: boolean } | DispatchActionMessage | { type: 'ping' } | AwaitReadyMessage | MeasureSpansMessage;
 
 export interface GraphMessage {
   type: 'graph';
@@ -151,6 +154,25 @@ export interface GraphMessage {
    * `content/observe/volatility.ts`'s `HostileDynamicTracker`. Drives the host's image-path
    * disable + eventual stop-with-explanation (`host/session.ts`). */
   hostileDynamic: boolean;
+  /** The page's own viewport, measured in the page. The host runs in the side panel, whose
+   * `window` is the panel, not the page — this is the only source of the page's real size. */
+  viewport?: PageViewport;
+  /** `page`: `textRuns` cover the whole document (an `extract` with `fullText`), not only the view
+   * and one screen around it. */
+  textScope?: 'page';
+}
+
+export interface PageViewport {
+  w: number;
+  h: number;
+  dpr: number;
+  scrollY: number;
+  docH: number;
+}
+
+function isPageViewport(value: unknown): value is PageViewport {
+  if (!isRecord(value)) return false;
+  return (['w', 'h', 'dpr', 'scrollY', 'docH'] as const).every((k) => typeof value[k] === 'number' && Number.isFinite(value[k]));
 }
 
 export interface ActionResultMessage {
@@ -158,6 +180,9 @@ export interface ActionResultMessage {
   actionId: string;
   ok: boolean;
   reason?: PreflightFailureReason;
+  /** The clicked element is a link that opens a new tab: not clicked (a synthetic click is
+   * popup-blocked); the host opens this http(s) URL in a tab itself. */
+  openUrl?: string;
 }
 
 export interface SettledMessage {
@@ -165,8 +190,19 @@ export interface SettledMessage {
   actionId: string;
 }
 
-export interface NavigatedMessage {
-  type: 'navigated';
+export interface SpanBoxesMessage {
+  type: 'span-boxes';
+  requestId: string;
+  /** Per requested span, in order: its rectangles (empty when it could not be measured). */
+  boxes: [number, number, number, number][][];
+}
+
+export interface PageReadyMessage {
+  type: 'page-ready';
+  requestId: string;
+  waitedMs: number;
+  pendingImages: number;
+  timedOut: boolean;
 }
 
 export type ContentToHostMessage =
@@ -174,7 +210,8 @@ export type ContentToHostMessage =
   | GraphMessage
   | ActionResultMessage
   | SettledMessage
-  | NavigatedMessage
+  | PageReadyMessage
+  | SpanBoxesMessage
   | { type: 'pong' };
 
 export const PORT_NAME = 'aegis-content-host';
@@ -194,31 +231,23 @@ export function isPermissionRevokedMessage(value: unknown): value is PermissionR
   return isRecord(value) && value.type === 'permission-revoked' && typeof value.origin === 'string';
 }
 
+/** Background → panel: the user invoked the toolbar action on `tabId`, so Chrome has just granted
+ * `activeTab` there (see shared/invocation.ts). A panel waiting on that grant retries its capture. */
+export interface ActionInvokedMessage {
+  type: 'action-invoked';
+  tabId: number;
+}
+
+export function isActionInvokedMessage(value: unknown): value is ActionInvokedMessage {
+  return isRecord(value) && value.type === 'action-invoked' && typeof value.tabId === 'number' && Number.isInteger(value.tabId);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping', 'overlay-target', 'overlay-debug', 'overlay-clear']);
-const OVERLAY_VERBS = new Set<string>(['click', 'type', 'select', 'scroll']);
-
-function isDebugOverlayBox(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (typeof value.label !== 'string') return false;
-  if (value.kind !== 'redacted' && value.kind !== 'unanalysed') return false;
-  return Array.isArray(value.box) && value.box.length === 4 && value.box.every((n) => typeof n === 'number' && Number.isFinite(n));
-}
-
-/** Exactly one target: a node id, or a finite point. */
-function isOverlayTarget(value: Record<string, unknown>): boolean {
-  if (typeof value.verb !== 'string' || !OVERLAY_VERBS.has(value.verb)) return false;
-  const hasNode = typeof value.nodeId === 'string' && value.nodeId.length > 0;
-  const point = value.point;
-  const hasPoint = isRecord(point) && Number.isFinite(point.x) && Number.isFinite(point.y);
-  if (!hasNode && value.nodeId !== undefined) return false;
-  if (!hasPoint && point !== undefined) return false;
-  return hasNode !== hasPoint;
-}
-const CONTENT_TO_HOST_TYPES = new Set(['ready', 'graph', 'action-result', 'settled', 'navigated', 'pong']);
+const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping', 'await-ready', 'measure-spans']);
+const CONTENT_TO_HOST_TYPES = new Set(['ready', 'graph', 'action-result', 'settled', 'pong', 'page-ready', 'span-boxes']);
 
 /**
  * Validated, not merely typed: a message arrives as `unknown` off a port, and a malformed one
@@ -230,8 +259,12 @@ export function isHostToContentMessage(value: unknown): value is HostToContentMe
   if (value.type === 'dispatch-action') {
     return typeof value.actionId === 'string' && isRecord(value.action) && typeof (value.action as { op?: unknown }).op === 'string';
   }
-  if (value.type === 'overlay-target') return isOverlayTarget(value);
-  if (value.type === 'overlay-debug') return Array.isArray(value.boxes) && value.boxes.every(isDebugOverlayBox);
+  if (value.type === 'measure-spans') {
+    return typeof value.requestId === 'string' && Array.isArray(value.spans) && value.spans.every((sp) => isRecord(sp) && typeof sp.runId === 'string' && typeof sp.start === 'number' && typeof sp.end === 'number');
+  }
+  if (value.type === 'await-ready') {
+    return typeof value.requestId === 'string' && typeof value.maxMs === 'number' && Number.isFinite(value.maxMs);
+  }
   return true;
 }
 
@@ -245,17 +278,24 @@ export function isContentToHostMessage(value: unknown): value is ContentToHostMe
       Array.isArray(value.removed) &&
       Array.isArray(value.textRuns) &&
       typeof value.privacyEpoch === 'number' &&
-      typeof value.hostileDynamic === 'boolean'
+      typeof value.hostileDynamic === 'boolean' &&
+      (value.viewport === undefined || isPageViewport(value.viewport))
     );
   }
   if (value.type === 'action-result') {
-    return typeof value.actionId === 'string' && typeof value.ok === 'boolean';
+    return typeof value.actionId === 'string' && typeof value.ok === 'boolean' && (value.openUrl === undefined || typeof value.openUrl === 'string');
   }
   if (value.type === 'settled') {
     return typeof value.actionId === 'string';
   }
   if (value.type === 'ready') {
     return typeof value.frame === 'string';
+  }
+  if (value.type === 'span-boxes') {
+    return typeof value.requestId === 'string' && Array.isArray(value.boxes);
+  }
+  if (value.type === 'page-ready') {
+    return typeof value.requestId === 'string' && typeof value.waitedMs === 'number' && typeof value.pendingImages === 'number' && typeof value.timedOut === 'boolean';
   }
   return true;
 }

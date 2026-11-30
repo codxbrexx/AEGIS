@@ -144,6 +144,12 @@ export function StepCard({ live, waiting, now = Date.now }: StepCardProps) {
       {outcome && (
         <p class="a-step__outcome">
           <span aria-hidden="true">{outcome.glyph}</span> {outcome.text}
+          {live.rehydrationRejected && (
+            <>
+              {' '}
+              (<code>{live.rehydrationRejected}</code>)
+            </>
+          )}
         </p>
       )}
     </Card>

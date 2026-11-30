@@ -13,11 +13,20 @@ import type { SanitizedContext } from '@aegis/protocol';
 import type { ConfirmationRequest } from '../host/actions/confirmation';
 import type { PlannedActionView } from '../host/actions/plan-view';
 import type { SessionEvent, StageName, StepRecord } from '../host/session';
+import type { ModelProgressState } from '../shared/worker-protocol';
 import type { PanelState } from './PanelStates';
 import { stepTotal } from './stages';
 
 export type TabId = 'server' | 'timeline' | 'report';
 export const TAB_IDS: readonly TabId[] = ['server', 'timeline', 'report'];
+
+export interface ModelLoadItem {
+  id: string;
+  label: string;
+  bytes: number;
+  resident: boolean;
+  state: ModelProgressState;
+}
 
 /** The step the agent is on right now (or just finished), built only from `stage`, `plan` and `step`
  * events. Durations of finished stages come from consecutive `stage` timestamps while the step runs
@@ -30,6 +39,7 @@ export interface LiveStep {
   stages: Partial<Record<StageName, { startedAt: number; durationMs?: number }>>;
   actions: PlannedActionView[];
   outcome: StepRecord['outcome'] | null;
+  rehydrationRejected?: string | null;
   /** Sum of the step's stage timings; `null` until it completes. */
   totalMs: number | null;
 }
@@ -93,6 +103,8 @@ export interface PanelModel {
   activeTab: TabId;
   /** The Report tab shows a dot when content arrived while another tab was open. */
   reportUnseen: boolean;
+  /** Per-model loading status during `loading` (U8, U.26). */
+  models: ModelLoadItem[];
 }
 
 export interface LastTask {
@@ -123,12 +135,14 @@ export function initialModel(activeTab: TabId = 'server'): PanelModel {
     live: null,
     activeTab,
     reportUnseen: false,
+    models: [],
   };
 }
 
 export type PanelAction =
   /** A new task begins: clears everything from the previous one. `at` is the session clock. */
-  | { type: 'task_started'; at?: number }
+  | { type: 'task_started'; at?: number; models?: ModelLoadItem[] }
+  | { type: 'model_progress'; id: string; state: ModelProgressState; bytes?: number }
   /** Direct transitions `main.tsx` makes outside the session's own event stream. */
   | { type: 'state_set'; state: 'running' | 'idle' }
   | { type: 'failed'; code: string | null; at?: number }
@@ -157,6 +171,13 @@ export function panelReducer(model: PanelModel, action: PanelAction): PanelModel
         panelState: 'loading',
         startedAt: action.at ?? null,
         inputEpoch: model.inputEpoch,
+        models: action.models ?? [],
+      };
+
+    case 'model_progress':
+      return {
+        ...model,
+        models: model.models.map((m) => (m.id === action.id ? { ...m, state: action.state, bytes: action.bytes ?? m.bytes } : m)),
       };
 
     case 'state_set':
@@ -304,12 +325,12 @@ function reduceSessionEvent(model: PanelModel, event: SessionEvent, ledgerPayloa
         : { ...model, panelState: 'error', errorCode: event.reason, confirm: null, askUser: null, payloads: settleSending(model.payloads, event.reason) };
 
     // `state` is not used for the step card on purpose: the controller moves state *before* the
-    // work (see the `stage` event's comment), so it cannot say which stage is running. And
-    // `rehydration_rejected` has no UI yet (it belongs in the step outcome line, U10). Returning the
-    // same object means no re-render.
+    // work (see the `stage` event's comment), so it cannot say which stage is running.
     case 'state':
-    case 'rehydration_rejected':
       return model;
+
+    case 'rehydration_rejected':
+      return model.live ? { ...model, live: { ...model.live, rehydrationRejected: event.code } } : model;
   }
 }
 

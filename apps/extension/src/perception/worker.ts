@@ -84,11 +84,21 @@ async function handleInit(msg: Extract<ToWorker, { t: 'init' }>): Promise<void> 
   nerProfile = msg.profile;
   nerPipeline = null;
   nerPipelineFailed = false;
+
+  for (const model of msg.models) {
+    post({ t: 'model-progress', id: model.id, role: model.role, state: model.resident ? 'queued' : 'lazy' });
+  }
+
   if (faceModelId) {
+    post({ t: 'model-progress', id: faceModelId, role: 'face', state: 'verifying' });
     try {
       await registry.get(faceModelId);
+      const loadedFace = registry.loadedInfo().find((m) => m.id === faceModelId);
+      post({ t: 'model-progress', id: faceModelId, role: 'face', state: 'loaded', bytes: loadedFace?.bytes });
     } catch (err) {
+      const failedId = faceModelId;
       faceModelId = null;
+      post({ t: 'model-progress', id: failedId, role: 'face', state: 'failed' });
       post({ t: 'error', code: err instanceof ModelLoadError ? err.code : 'MODEL_LOAD_FAILED', detail: err instanceof Error ? err.message : String(err) });
     }
   }
@@ -96,12 +106,17 @@ async function handleInit(msg: Extract<ToWorker, { t: 'init' }>): Promise<void> 
   // load failure disables only the ViT path (screen label + region screening), same fail-closed
   // shape as the face detector's own catch above.
   if (vitModelId) {
+    post({ t: 'model-progress', id: vitModelId, role: 'vit', state: 'verifying' });
     try {
       await registry.get(vitModelId);
       vitPromptEmbeddings = parsePromptEmbeddings(await registry.getAsset(vitModelId));
+      const loadedVit = registry.loadedInfo().find((m) => m.id === vitModelId);
+      post({ t: 'model-progress', id: vitModelId, role: 'vit', state: 'loaded', bytes: loadedVit?.bytes });
     } catch (err) {
+      const failedId = vitModelId;
       vitModelId = null;
       vitPromptEmbeddings = null;
+      post({ t: 'model-progress', id: failedId, role: 'vit', state: 'failed' });
       post({ t: 'error', code: err instanceof ModelLoadError ? err.code : 'MODEL_LOAD_FAILED', detail: err instanceof Error ? err.message : String(err) });
     }
   }

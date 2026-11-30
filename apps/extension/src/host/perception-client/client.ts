@@ -72,9 +72,18 @@ export class PerceptionClient {
   /** `init` has no `jobId` (design.md §11.1 — it addresses the worker as a whole, not one job),
    * so it is correlated by message type instead, via a listener this method owns and removes
    * itself once `ready`/`error` arrives. Called once per session. */
-  async init(backendPref: 'auto' | 'webgpu' | 'wasm', models: ModelSpec[], profile: 'S' | 'L'): Promise<Extract<FromWorker, { t: 'ready' }>> {
+  async init(
+    backendPref: 'auto' | 'webgpu' | 'wasm',
+    models: ModelSpec[],
+    profile: 'S' | 'L',
+    onProgress?: (event: Extract<FromWorker, { t: 'model-progress' }>) => void,
+  ): Promise<Extract<FromWorker, { t: 'ready' }>> {
     return new Promise((resolve, reject) => {
       const onMessage = (event: MessageEvent<FromWorker>) => {
+        if (event.data.t === 'model-progress') {
+          onProgress?.(event.data);
+          return;
+        }
         if (event.data.t === 'ready') resolve(event.data);
         else if (event.data.t === 'error' && event.data.jobId === undefined) reject(new Error(event.data.detail ?? event.data.code));
         else return;

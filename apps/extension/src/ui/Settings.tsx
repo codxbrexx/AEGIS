@@ -1,152 +1,393 @@
-// design.md §13.5 (FR-35, T-6.11) — every row in that table, one control each, no more and no
-// less. `entityTypes` is passed in (from `defaultPolicy`'s own `entityClass` keys) rather than a
-// second hardcoded entity-type list living here — the base policy is already this project's one
-// real source for "every entity type that exists."
-//
-// phase_ui_panel.md U1: classes instead of the ROW_STYLE/LABEL_STYLE inline-style constants (the
-// same `.a-field`/`.a-field__label` classes Field.tsx wraps, so the row layout is identical).
-// Grouping into sections, segmented controls, Test connection, Theme and Projector mode are U9.
+// UI_DESIGN §9 / phase_ui_panel.md U9 — Settings view.
+// Grouped into Connection, On-device models, Privacy, and Display. Includes segmented controls,
+// token show/hide, Test connection, sensitivity-grouped entity search, Theme, Projector mode,
+// live-task hint, and an unsaved-changes discard prompt.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { defaultPolicy } from '@aegis/policy';
 import type { EntityType } from '@aegis/recognizers';
-import type { AlwaysRedactMap, BackendPref, NerProfile, Settings as SettingsValue } from '../host/settings/store';
+import type { GatewayHealth } from '../host/egress/gateway-client';
+import type { AlwaysRedactMap, BackendPref, NerProfile, Settings as SettingsValue, ThemePref } from '../host/settings/store';
+import { SENSITIVITY_ORDER, type SensitivityClass } from './format';
+import { ChevronIcon, EyeIcon, SearchIcon } from './icons';
 import { Button } from './primitives/Button';
+import { IconButton } from './primitives/IconButton';
+import { StatusDot, type StatusTone } from './primitives/StatusDot';
 
 export interface SettingsProps {
   value: SettingsValue;
   entityTypes: readonly EntityType[];
+  taskRunning?: boolean;
+  onTestConnection?: (serverUrl: string, accessToken: string) => Promise<GatewayHealth>;
   onSave(next: SettingsValue): void;
   onClose(): void;
 }
 
-export function Settings({ value, entityTypes, onSave, onClose }: SettingsProps) {
+const HEALTH_TEST_VIEW: Record<GatewayHealth, { tone: StatusTone; text: string }> = {
+  ok: { tone: 'ok', text: 'Server ok' },
+  replay: { tone: 'warn', text: 'Replay mode' },
+  unreachable: { tone: 'danger', text: 'Server unreachable' },
+};
+
+function isValidUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function areSettingsEqual(a: SettingsValue, b: SettingsValue): boolean {
+  if (
+    a.serverUrl !== b.serverUrl ||
+    a.accessToken !== b.accessToken ||
+    a.backend !== b.backend ||
+    a.nerProfile !== b.nerProfile ||
+    a.policyId !== b.policyId ||
+    a.debugOverlay !== b.debugOverlay ||
+    a.showRawPayload !== b.showRawPayload ||
+    a.theme !== b.theme ||
+    a.projectorMode !== b.projectorMode
+  ) {
+    return false;
+  }
+  const keysA = Object.keys(a.alwaysRedact).filter((k) => a.alwaysRedact[k as EntityType]);
+  const keysB = Object.keys(b.alwaysRedact).filter((k) => b.alwaysRedact[k as EntityType]);
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every((k) => b.alwaysRedact[k as EntityType] === true);
+}
+
+export function Settings({ value, entityTypes, taskRunning = false, onTestConnection, onSave, onClose }: SettingsProps) {
   const [draft, setDraft] = useState<SettingsValue>(value);
+  const [showToken, setShowToken] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [testState, setTestState] = useState<'idle' | 'testing' | GatewayHealth>('idle');
+  const [entityQuery, setEntityQuery] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const dirty = !areSettingsEqual(draft, value);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleBack();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
 
   function set<K extends keyof SettingsValue>(key: K, v: SettingsValue[K]): void {
+    setConfirmDiscard(false);
     setDraft((prev) => ({ ...prev, [key]: v }));
   }
 
   function setAlwaysRedact(entity: EntityType, always: boolean): void {
+    setConfirmDiscard(false);
     const next: AlwaysRedactMap = { ...draft.alwaysRedact };
     if (always) next[entity] = true;
     else delete next[entity];
     set('alwaysRedact', next);
   }
 
+  function handleBack(): void {
+    if (dirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }
+
+  async function runConnectionTest(): Promise<void> {
+    if (!onTestConnection) return;
+    if (!isValidUrl(draft.serverUrl)) {
+      setUrlError('Enter a valid http:// or https:// URL.');
+      return;
+    }
+    setUrlError(null);
+    setTestState('testing');
+    const result = await onTestConnection(draft.serverUrl.trim(), draft.accessToken);
+    setTestState(result);
+  }
+
+  function handleSave(): void {
+    if (!isValidUrl(draft.serverUrl)) {
+      setUrlError('Enter a valid http:// or https:// URL.');
+      return;
+    }
+    onSave({ ...draft, serverUrl: draft.serverUrl.trim() });
+  }
+
+  const query = entityQuery.trim().toLowerCase();
+  const filteredEntities = query ? entityTypes.filter((e) => e.toLowerCase().includes(query)) : entityTypes;
+
+  const groupedEntities = new Map<SensitivityClass, EntityType[]>();
+  for (const cls of SENSITIVITY_ORDER) groupedEntities.set(cls, []);
+  for (const entity of filteredEntities) {
+    const cls = (defaultPolicy.entityClass[entity] ?? 'LOW') as SensitivityClass;
+    groupedEntities.get(cls)?.push(entity);
+  }
+
   return (
-    <div class="a-panel a-panel__body">
-      <h3 class="a-title">Settings</h3>
+    <div class="a-panel a-settings">
+      <header class="a-header">
+        <IconButton icon={<ChevronIcon pointing="left" />} label="Back to panel" onClick={handleBack} />
+        <h3 class="a-settings__header-title">Settings</h3>
+      </header>
 
-      <div class="a-field">
-        <label class="a-field__label" for="settings-server-url">
-          Server URL
-        </label>
-        <input
-          id="settings-server-url"
-          type="text"
-          value={draft.serverUrl}
-          onInput={(e) => set('serverUrl', (e.target as HTMLInputElement).value)}
-          class="a-input"
-        />
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-access-token">
-          Access token
-        </label>
-        <input
-          id="settings-access-token"
-          type="password"
-          value={draft.accessToken}
-          onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
-          class="a-input"
-        />
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-backend">
-          Backend
-        </label>
-        <select id="settings-backend" value={draft.backend} onChange={(e) => set('backend', (e.target as HTMLSelectElement).value as BackendPref)} class="a-select">
-          <option value="auto">auto</option>
-          <option value="webgpu">WebGPU</option>
-          <option value="wasm">WASM</option>
-        </select>
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-ner-profile">
-          NER profile
-        </label>
-        <select
-          id="settings-ner-profile"
-          value={draft.nerProfile}
-          onChange={(e) => set('nerProfile', (e.target as HTMLSelectElement).value as NerProfile)}
-          class="a-select"
-        >
-          <option value="S">S</option>
-          <option value="L">L</option>
-        </select>
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-policy">
-          Policy
-        </label>
-        <select id="settings-policy" value={draft.policyId} onChange={(e) => set('policyId', (e.target as HTMLSelectElement).value)} class="a-select">
-          <option value="default">default</option>
-        </select>
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-debug-overlay">
-          Debug overlay
-        </label>
-        <input
-          id="settings-debug-overlay"
-          type="checkbox"
-          checked={draft.debugOverlay}
-          onChange={(e) => set('debugOverlay', (e.target as HTMLInputElement).checked)}
-        />
-      </div>
-
-      <div class="a-field">
-        <label class="a-field__label" for="settings-show-raw-payload">
-          Show raw payload
-        </label>
-        <input
-          id="settings-show-raw-payload"
-          type="checkbox"
-          checked={draft.showRawPayload}
-          onChange={(e) => set('showRawPayload', (e.target as HTMLInputElement).checked)}
-        />
-      </div>
-
-      <div class="a-settings__section-title">Per-type redaction policy</div>
-      <div class="a-entity-list">
-        {entityTypes.map((entity) => (
-          <div key={entity} class="a-entity-row">
-            <input
-              id={`settings-always-redact-${entity}`}
-              type="checkbox"
-              checked={draft.alwaysRedact[entity] === true}
-              onChange={(e) => setAlwaysRedact(entity, (e.target as HTMLInputElement).checked)}
-            />
-            <label for={`settings-always-redact-${entity}`} class="a-entity-row__label">
-              {entity}
-            </label>
-            <span class="a-entity-row__state">{draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}</span>
+      <div class="a-panel__body a-settings__body">
+        {confirmDiscard && (
+          <div class="a-card a-card--warn" role="alert">
+            <p class="a-card__body">Discard unsaved changes?</p>
+            <div class="a-card__actions">
+              <Button variant="danger" onClick={onClose}>
+                Discard
+              </Button>
+              <Button variant="secondary" onClick={() => setConfirmDiscard(false)}>
+                Keep editing
+              </Button>
+            </div>
           </div>
-        ))}
-      </div>
+        )}
 
-      <div class="a-settings__actions">
-        <Button variant="primary" onClick={() => onSave(draft)}>
-          Save
-        </Button>
-        <Button variant="secondary" onClick={onClose}>
-          Close
-        </Button>
+        {taskRunning && (
+          <p class="a-settings__notice a-text-sm">
+            A task is running. Backend, NER profile, and policy changes apply from the next task.
+          </p>
+        )}
+
+        <section class="a-settings__group">
+          <h4 class="a-settings__group-title">Connection</h4>
+
+          <div class="a-field a-field--stack">
+            <label class="a-field__label" for="settings-server-url">
+              Server URL
+            </label>
+            <div class="a-field__inline">
+              <input
+                id="settings-server-url"
+                type="url"
+                value={draft.serverUrl}
+                onInput={(e) => {
+                  setUrlError(null);
+                  setTestState('idle');
+                  set('serverUrl', (e.target as HTMLInputElement).value);
+                }}
+                onBlur={() => {
+                  if (!isValidUrl(draft.serverUrl)) setUrlError('Enter a valid http:// or https:// URL.');
+                }}
+                class="a-input"
+              />
+              {onTestConnection && (
+                <Button variant="secondary" onClick={runConnectionTest} disabled={testState === 'testing'}>
+                  {testState === 'testing' ? 'Testing…' : 'Test'}
+                </Button>
+              )}
+            </div>
+            {urlError && <span class="a-field__hint a-text-danger">{urlError}</span>}
+            {testState !== 'idle' && testState !== 'testing' && (
+              <span class="a-field__hint">
+                <StatusDot tone={HEALTH_TEST_VIEW[testState].tone}>{HEALTH_TEST_VIEW[testState].text}</StatusDot>
+              </span>
+            )}
+          </div>
+
+          <div class="a-field a-field--stack">
+            <label class="a-field__label" for="settings-access-token">
+              Access token
+            </label>
+            <div class="a-field__inline">
+              <input
+                id="settings-access-token"
+                type={showToken ? 'text' : 'password'}
+                value={draft.accessToken}
+                onInput={(e) => set('accessToken', (e.target as HTMLInputElement).value)}
+                class="a-input"
+              />
+              <IconButton
+                icon={<EyeIcon />}
+                label={showToken ? 'Hide token' : 'Show token'}
+                aria-pressed={showToken}
+                onClick={() => setShowToken((v) => !v)}
+              />
+            </div>
+          </div>
+        </section>
+
+        <section class="a-settings__group">
+          <h4 class="a-settings__group-title">On-device models</h4>
+
+          <div class="a-field a-field--stack">
+            <label class="a-field__label" for="settings-backend">
+              Backend
+            </label>
+            <div class="a-segmented" role="group" aria-label="Backend">
+              {(['auto', 'webgpu', 'wasm'] as const satisfies readonly BackendPref[]).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  class={`a-segmented__btn${draft.backend === opt ? ' a-segmented__btn--active' : ''}`}
+                  aria-pressed={draft.backend === opt}
+                  onClick={() => set('backend', opt)}
+                >
+                  {opt === 'auto' ? 'Auto' : opt === 'webgpu' ? 'WebGPU' : 'WASM'}
+                </button>
+              ))}
+            </div>
+            <span class="a-field__hint">Auto uses WebGPU when available.</span>
+          </div>
+
+          <div class="a-field a-field--stack">
+            <label class="a-field__label" for="settings-ner-profile">
+              NER profile
+            </label>
+            <div class="a-segmented" role="group" aria-label="NER profile">
+              {(['S', 'L'] as const satisfies readonly NerProfile[]).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  class={`a-segmented__btn${draft.nerProfile === opt ? ' a-segmented__btn--active' : ''}`}
+                  aria-pressed={draft.nerProfile === opt}
+                  onClick={() => set('nerProfile', opt)}
+                >
+                  {opt === 'S' ? 'S · Fast' : 'L · Full NER'}
+                </button>
+              ))}
+            </div>
+            <span class="a-field__hint">S: pattern recognisers only · L: adds on-device privacy-filter (~945 MB, WebGPU).</span>
+          </div>
+        </section>
+
+        <section class="a-settings__group">
+          <h4 class="a-settings__group-title">Privacy</h4>
+
+          <div class="a-field">
+            <label class="a-field__label" for="settings-policy">
+              Policy
+            </label>
+            <select id="settings-policy" value={draft.policyId} onChange={(e) => set('policyId', (e.target as HTMLSelectElement).value)} class="a-select">
+              <option value="default">default</option>
+            </select>
+          </div>
+
+          <div class="a-settings__section-title">Per-type redaction policy</div>
+          <div class="a-search">
+            <SearchIcon size={14} />
+            <input
+              type="search"
+              class="a-input a-search__input"
+              value={entityQuery}
+              placeholder="Filter entity types…"
+              aria-label="Filter entity types"
+              onInput={(e) => setEntityQuery((e.target as HTMLInputElement).value)}
+            />
+          </div>
+          <div class="a-entity-list">
+            {SENSITIVITY_ORDER.map((cls) => {
+              const items = groupedEntities.get(cls) ?? [];
+              if (items.length === 0) return null;
+              return (
+                <div key={cls} class="a-entity-group">
+                  <div class={`a-entity-group__head a-summary__class--${cls.toLowerCase()}`}>{cls}</div>
+                  {items.map((entity) => (
+                    <div key={entity} class="a-entity-row">
+                      <input
+                        id={`settings-always-redact-${entity}`}
+                        type="checkbox"
+                        checked={draft.alwaysRedact[entity] === true}
+                        onChange={(e) => setAlwaysRedact(entity, (e.target as HTMLInputElement).checked)}
+                      />
+                      <label for={`settings-always-redact-${entity}`} class="a-entity-row__label">
+                        {entity}
+                      </label>
+                      <span class="a-entity-row__state">{draft.alwaysRedact[entity] ? 'always redact' : 'follow policy'}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section class="a-settings__group">
+          <h4 class="a-settings__group-title">Display</h4>
+
+          <div class="a-field a-field--stack">
+            <span class="a-field__label">Theme</span>
+            <div class="a-segmented" role="group" aria-label="Theme">
+              {(['system', 'light', 'dark'] as const satisfies readonly ThemePref[]).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  class={`a-segmented__btn${draft.theme === opt ? ' a-segmented__btn--active' : ''}`}
+                  aria-pressed={draft.theme === opt}
+                  onClick={() => set('theme', opt)}
+                >
+                  {opt[0]!.toUpperCase() + opt.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div class="a-field a-field--toggle">
+            <div>
+              <label class="a-field__label" for="settings-projector-mode">
+                Projector mode
+              </label>
+              <div class="a-field__hint">Scales text 1.25× and raises contrast for demos.</div>
+            </div>
+            <input
+              id="settings-projector-mode"
+              type="checkbox"
+              role="switch"
+              class="a-switch"
+              checked={draft.projectorMode}
+              onChange={(e) => set('projectorMode', (e.target as HTMLInputElement).checked)}
+            />
+          </div>
+
+          <div class="a-field a-field--toggle">
+            <label class="a-field__label" for="settings-show-raw-payload">
+              Show raw payload
+            </label>
+            <input
+              id="settings-show-raw-payload"
+              type="checkbox"
+              role="switch"
+              class="a-switch"
+              checked={draft.showRawPayload}
+              onChange={(e) => set('showRawPayload', (e.target as HTMLInputElement).checked)}
+            />
+          </div>
+
+          <div class="a-field a-field--toggle">
+            <div>
+              <label class="a-field__label" for="settings-debug-overlay">
+                Debug overlay
+              </label>
+              <div class="a-field__hint">Draws redaction boxes on the page. Hidden during capture.</div>
+            </div>
+            <input
+              id="settings-debug-overlay"
+              type="checkbox"
+              role="switch"
+              class="a-switch"
+              checked={draft.debugOverlay}
+              onChange={(e) => set('debugOverlay', (e.target as HTMLInputElement).checked)}
+            />
+          </div>
+        </section>
+
+        <div class="a-settings__actions">
+          <Button variant="primary" onClick={handleSave}>
+            Save
+          </Button>
+          <Button variant="secondary" onClick={handleBack}>
+            Close
+          </Button>
+        </div>
       </div>
     </div>
   );

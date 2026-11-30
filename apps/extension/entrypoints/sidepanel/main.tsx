@@ -13,6 +13,9 @@ import { loadStoredTab, storeTab } from '../../src/ui/tab-storage';
 import { useHealth } from '../../src/ui/useHealth';
 import { readMemory, type MemoryReading } from '../../src/ui/memory';
 import { Settings } from '../../src/ui/Settings';
+import { applyDisplaySettings } from '../../src/ui/theme';
+import type { ModelLoadItem } from '../../src/ui/store';
+import type { DebugOverlayBox } from '../../src/shared/messages';
 import type { EntityType } from '@aegis/recognizers';
 import type { AblationArm } from '../../src/shared/ablation';
 import { defaultPolicy } from '@aegis/policy';
@@ -90,6 +93,18 @@ const VIT_VISION_MODEL_SPEC = {
   resident: true,
 };
 
+const MANIFEST_MODEL_ITEMS: readonly ModelLoadItem[] = [
+  { id: FACE_MODEL_SPEC.id, label: 'Face detector', bytes: 232589, resident: true, state: 'queued' },
+  { id: VIT_VISION_MODEL_SPEC.id, label: 'Vision encoder', bytes: 88687890, resident: true, state: 'queued' },
+  { id: OCR_DET_MODEL_SPEC.id, label: 'OCR detector', bytes: 4819576, resident: false, state: 'lazy' },
+  { id: OCR_REC_EN_MODEL_SPEC.id, label: 'OCR recogniser (EN)', bytes: 7872351, resident: false, state: 'lazy' },
+  { id: OCR_REC_DEVANAGARI_MODEL_SPEC.id, label: 'OCR recogniser (Devanagari)', bytes: 7940361, resident: false, state: 'lazy' },
+];
+
+function initialModelLoadList(): ModelLoadItem[] {
+  return MANIFEST_MODEL_ITEMS.map((m) => ({ ...m }));
+}
+
 /** design.md §11.1 — the host's only reference to `perception/worker.ts`, via the `new
  * Worker(url, {type:'module'})` constructor rather than an import (the ESLint boundary rule
  * blocks `src/host/**` from importing `src/perception/**` by module path; a Worker URL is not a
@@ -161,6 +176,7 @@ function App() {
   const [settingsSavedAt, setSettingsSavedAt] = useState(0);
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
+  const contentPortRef = useRef<ContentPortClient | null>(null);
   // T-6.8, 2026-09-26: real, previously-undiscovered bug found while measuring NER profile L's
   // corpus recall — `handleStart` (below) is assigned to `window.__aegisRunTask` exactly once, via
   // an empty-deps effect (see that effect's own comment for why: `handleStart` must stay a stable
@@ -181,8 +197,15 @@ function App() {
   settingsRef.current = settings;
 
   useEffect(() => {
-    loadSettings(browser.storage.local, defaultSettings(GATEWAY_URL, GATEWAY_TOKEN)).then(setSettings);
+    loadSettings(browser.storage.local, defaultSettings(GATEWAY_URL, GATEWAY_TOKEN)).then((loaded) => {
+      setSettings(loaded);
+      applyDisplaySettings(loaded.theme, loaded.projectorMode);
+    });
   }, []);
+
+  useEffect(() => {
+    applyDisplaySettings(settings.theme, settings.projectorMode);
+  }, [settings.theme, settings.projectorMode]);
 
   useEffect(() => {
     storeTab(model.activeTab);
@@ -218,10 +241,22 @@ function App() {
     // The done card lists refs from the ledger, not the vault (cleared when the task ends).
     const ledgerRefs = ended ? distinctRefs(activeSession.getLedger().export().map((entry) => entry.payload)) : undefined;
     dispatch({ type: 'session', event, ledgerPayload, ledgerRefs, at: Date.now() });
+
+    if (event.type === 'sanitized_preview' && settingsRef.current.debugOverlay) {
+      const boxes: DebugOverlayBox[] = [
+        ...event.payload.redactions.flatMap((r) =>
+          r.boxes.map((box) => ({ box, label: `${r.entity} · ${r.class}`, kind: 'redacted' as const })),
+        ),
+        ...event.payload.unexplained.map((u) => ({ box: u.box, label: u.reason, kind: 'unanalysed' as const })),
+      ];
+      contentPortRef.current?.showDebugOverlay(boxes);
+    } else if (ended) {
+      contentPortRef.current?.clearOverlay();
+    }
   }
 
   async function handleStart(task: string, canaries?: readonly string[]): Promise<void> {
-    dispatch({ type: 'task_started', at: Date.now() });
+    dispatch({ type: 'task_started', at: Date.now(), models: initialModelLoadList() });
     lastRunRef.current = { task, canaries };
 
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -266,6 +301,7 @@ function App() {
         settingsRef.current.backend,
         [FACE_MODEL_SPEC, OCR_DET_MODEL_SPEC, OCR_REC_EN_MODEL_SPEC, OCR_REC_DEVANAGARI_MODEL_SPEC, VIT_VISION_MODEL_SPEC],
         settingsRef.current.nerProfile,
+        (progress) => dispatch({ type: 'model_progress', id: progress.id, state: progress.state, bytes: progress.bytes }),
       );
       setPerceptionBackend(ready.backend);
       setModelsLoadedMB(ready.loaded.reduce((sum, m) => sum + m.bytes, 0) / (1024 * 1024));
@@ -299,8 +335,12 @@ function App() {
     const contentPort = new ContentPortClient(port, {
       onGraph: (m) => newSession.onGraph(m),
       onActionResult: (m) => newSession.onActionResult(m.actionId, m.ok, m.reason),
-      onDisconnect: () => dispatch({ type: 'failed', code: null, at: Date.now() }),
+      onDisconnect: () => {
+        contentPortRef.current = null;
+        dispatch({ type: 'failed', code: null, at: Date.now() });
+      },
     });
+    contentPortRef.current = contentPort;
 
     newSession = new Session({
       contentPort,
@@ -315,7 +355,13 @@ function App() {
         new Promise<boolean>((resolve) => {
           confirmResolveRef.current = resolve;
         }),
-      perception: { client: perceptionClient, capture: captureVisibleTabAsBitmap },
+      perception: {
+        client: perceptionClient,
+        capture: async () => {
+          contentPort.clearOverlay();
+          return captureVisibleTabAsBitmap();
+        },
+      },
       canaries,
       ablation: ablationArm,
       policy: applyAlwaysRedact(defaultPolicy, settingsRef.current.alwaysRedact),
@@ -378,12 +424,17 @@ function App() {
   }, []);
 
   if (settingsOpen) {
+    const browserName = import.meta.env.BROWSER === 'firefox' ? 'firefox' : 'chrome';
     return (
       <Settings
         value={settings}
         entityTypes={SETTINGS_ENTITY_TYPES}
+        taskRunning={isTaskLive(panelState)}
+        onTestConnection={(url, token) => createGatewayClient(url, browserName, fetch, token).health()}
         onSave={(next) => {
           setSettings(next);
+          applyDisplaySettings(next.theme, next.projectorMode);
+          if (!next.debugOverlay) contentPortRef.current?.clearOverlay();
           saveSettings(browser.storage.local, next);
           setSettingsSavedAt(Date.now());
           setSettingsOpen(false);
@@ -400,7 +451,7 @@ function App() {
       backend={perceptionBackend}
       modelsLoadedMB={modelsLoadedMB}
       memory={memory}
-      showRawPayload={settings.showRawPayload}
+      showRawPayload={settings.showRawPayload || settings.projectorMode}
       onStart={handleStart}
       onStop={handleStop}
       onOpenSettings={() => setSettingsOpen(true)}

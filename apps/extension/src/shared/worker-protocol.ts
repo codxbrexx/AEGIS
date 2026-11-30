@@ -107,6 +107,8 @@ export interface AdapterInfo {
   description: string;
 }
 
+export type ModelProgressState = 'queued' | 'verifying' | 'loading' | 'loaded' | 'lazy' | 'failed';
+
 export type FromWorker =
   // `adapterInfo` is set only when the resolved backend is 'webgpu' — it is the cache key
   // ingredient `probe-cache.ts` needs (design.md §11.2's "keyed by browser version and GPU
@@ -114,6 +116,7 @@ export type FromWorker =
   // `navigator.gpu.requestAdapter()`, and the design keeps the probe itself worker-side per
   // T-4.1's spike heritage).
   | { t: 'ready'; backend: Backend; loaded: ModelInfo[]; adapterInfo?: AdapterInfo }
+  | { t: 'model-progress'; id: string; role: ModelSpec['role']; state: ModelProgressState; bytes?: number }
   | { t: 'perceived'; jobId: string; candidates: Candidate[]; screenLabel?: { label: string; score: number }; timings: Record<string, number>; timedOut: Box[] }
   | { t: 'nerResult'; jobId: string; spans: { id: string; start: number; end: number; entity: EntityType; score: number }[] }
   | { t: 'composed'; jobId: string; webp: ArrayBuffer; coverage: Coverage }

@@ -9,6 +9,7 @@ import type { Policy } from '@aegis/policy';
 
 export type BackendPref = 'auto' | 'webgpu' | 'wasm';
 export type NerProfile = 'S' | 'L';
+export type ThemePref = 'system' | 'light' | 'dark';
 
 /** design.md §13.5's "Per-type redaction policy (Tier 2)" row: `true` forces an entity type to
  * always be treated as the policy's most sensitive class (`CRITICAL`), overriding whatever class
@@ -28,6 +29,8 @@ export interface Settings {
   policyId: string;
   debugOverlay: boolean;
   showRawPayload: boolean;
+  theme: ThemePref;
+  projectorMode: boolean;
   alwaysRedact: AlwaysRedactMap;
 }
 
@@ -50,6 +53,8 @@ export function defaultSettings(buildTimeServerUrl: string, buildTimeAccessToken
     policyId: 'default',
     debugOverlay: false,
     showRawPayload: true, // design.md: "on (demo)"
+    theme: 'system',
+    projectorMode: false,
     alwaysRedact: {},
   };
 }
@@ -73,6 +78,8 @@ export async function loadSettings(storage: SettingsStorageArea, defaults: Setti
     policyId: raw.policyId ?? defaults.policyId,
     debugOverlay: raw.debugOverlay ?? defaults.debugOverlay,
     showRawPayload: raw.showRawPayload ?? defaults.showRawPayload,
+    theme: raw.theme ?? defaults.theme,
+    projectorMode: raw.projectorMode ?? defaults.projectorMode,
     alwaysRedact: raw.alwaysRedact ?? defaults.alwaysRedact,
   };
 }

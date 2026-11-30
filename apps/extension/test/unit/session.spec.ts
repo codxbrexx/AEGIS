@@ -801,6 +801,36 @@ describe('Session — confirmation request and outline (U7)', () => {
     expect(events.filter((e) => e.type === 'stopped')).toEqual([{ type: 'stopped', reason: 'CANCELLED' }]);
   });
 
+  it('PRIVACY: a presence-only entity is masked with bullets ONLY, no last 4 (defence in depth)', async () => {
+    // Presence-only values are never minted as refs on this path, so the server cannot normally ask
+    // to type one back. If one ever got into the vault, the card must still not reveal its tail.
+    const SECRET = 'correct-horse-battery-staple-9876';
+    // eslint-disable-next-line prefer-const
+    let session!: Session;
+    const sendToGateway = vi.fn().mockImplementation(async () => {
+      const vault = (session as unknown as { vault: { mint: (e: string, v: string, c: object) => string } }).vault;
+      const ref = vault.mint('PASSWORD', SECRET, { originKey: 'http://localhost:5600', stepId: 's-1', class: 'CRITICAL' });
+      return { step_id: 's-1', actions: [{ op: 'type', node: 'n-2', ref }] };
+    });
+    const built = buildSession(sendToGateway, emailGraphResponder, { confirm: () => Promise.resolve(false) });
+    session = built.session;
+    await session.start('fill the password');
+    const confirm = built.events.find((e): e is Extract<SessionEvent, { type: 'confirmation_required' }> => e.type === 'confirmation_required')!;
+    expect(confirm.request.values[0]).toMatchObject({ entity: 'PASSWORD', masked: '••••••••' });
+    expect(JSON.stringify(built.events)).not.toContain('9876');
+    expect(JSON.stringify(built.events)).not.toContain('correct-horse');
+  });
+
+  it('Stop clears the outline itself even if the pending prompt never settles', async () => {
+    const sendToGateway = vi.fn().mockResolvedValue({ step_id: 's-1', actions: [{ op: 'click_point', x: 1, y: 1, label: 'x' }] });
+    const built = buildSession(sendToGateway, graphResponder, { confirm: () => new Promise<boolean>(() => {}) });
+    const session = built.session;
+    void session.start('click it');
+    await vi.waitFor(() => expect(built.events.some((e) => e.type === 'confirmation_required')).toBe(true));
+    session.cancel();
+    expect(built.port.sent.map((m) => (m as { type: string }).type).filter((t) => t.startsWith('overlay'))).toEqual(['overlay-target', 'overlay-clear']);
+  });
+
   it('a click_point outlines the POINT and says why it needs confirming', async () => {
     const sendToGateway = vi
       .fn()

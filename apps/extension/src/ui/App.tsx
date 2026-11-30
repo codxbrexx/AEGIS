@@ -8,7 +8,7 @@
 //   Tabs: Server saw | Timeline | Report
 //   Footer (sticky)
 
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { HealthState } from './useHealth';
 import type { MemoryReading } from './memory';
 import { Footer } from './Footer';
@@ -40,6 +40,8 @@ const TAB_LABELS: Record<TabId, string> = { server: 'Server saw', timeline: 'Tim
 
 export function App(props: AppProps) {
   const { model } = props;
+  const [draftTask, setDraftTask] = useState('');
+  const [announcement, setAnnouncement] = useState('');
 
   // The header and the task-bar block are sticky, so content scrolled to the top edge (or a control
   // focused with Tab) would sit underneath them. `scroll-padding-top` fixes that, but the block's
@@ -61,6 +63,43 @@ export function App(props: AppProps) {
       document.documentElement.style.removeProperty('--a-sticky-h');
     };
   }, []);
+
+  // UI_DESIGN §10.3: announce completed steps and task done politely without announcing every stage tick.
+  const lastStep = model.steps.at(-1);
+  useEffect(() => {
+    if (model.panelState === 'done') {
+      setAnnouncement('Task done');
+    } else if (lastStep) {
+      setAnnouncement(`Step ${lastStep.stepIndex} done`);
+    }
+  }, [model.panelState, lastStep?.stepId]);
+
+  // UI_DESIGN §10.1: panel-level keyboard shortcuts (Alt+1/2/3 tabs, Alt+, settings, Esc stops live task).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === '1') {
+          e.preventDefault();
+          props.onSelectTab('server');
+        } else if (e.key === '2') {
+          e.preventDefault();
+          props.onSelectTab('timeline');
+        } else if (e.key === '3') {
+          e.preventDefault();
+          props.onSelectTab('report');
+        } else if (e.key === ',') {
+          e.preventDefault();
+          props.onOpenSettings();
+        }
+      } else if (e.key === 'Escape' && isTaskLive(model.panelState) && model.panelState !== 'awaiting-confirmation') {
+        e.preventDefault();
+        props.onStop();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [model.panelState, props.onSelectTab, props.onOpenSettings, props.onStop]);
+
   // "View blocked payload": the reducer switches to Server saw on the blocked step; focus follows, so
   // keyboard and screen-reader users land on what they asked to see. Preact re-renders on a
   // microtask, so a timeout runs after the new tab panel is in the DOM.
@@ -71,6 +110,11 @@ export function App(props: AppProps) {
       props.onViewBlocked();
       setTimeout(() => tabpanelRef.current?.focus(), 0);
     },
+    onSelectPrompt: (prompt) => setDraftTask(prompt),
+    onReplyWithTask: (answer) => {
+      setDraftTask(answer);
+      props.onStop();
+    },
   };
   const tabs: TabItem[] = TAB_IDS.map((id) => ({ id, label: TAB_LABELS[id], badge: id === 'report' && model.reportUnseen }));
 
@@ -80,11 +124,23 @@ export function App(props: AppProps) {
 
       <div class="a-sticky-top" ref={stickyRef}>
         {/* Keyed by the epoch so "New task" gives an empty, focused task bar. */}
-        <TaskInput key={model.inputEpoch} running={isTaskLive(model.panelState)} onStart={props.onStart} onStop={props.onStop} />
+        <TaskInput
+          key={model.inputEpoch}
+          running={isTaskLive(model.panelState)}
+          initialValue={draftTask}
+          onStart={(task) => {
+            setDraftTask('');
+            props.onStart(task);
+          }}
+          onStop={props.onStop}
+        />
         <StatusZone model={model} slot="pinned" actions={actions} />
       </div>
 
       <div class="a-panel__body">
+        <div class="a-sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </div>
         <StatusZone model={model} slot="flow" actions={actions} />
 
         <Tabs items={tabs} activeId={model.activeTab} onChange={(id) => props.onSelectTab(id as TabId)} />
@@ -99,8 +155,16 @@ export function App(props: AppProps) {
               onUnredact={props.onUnredact}
             />
           )}
-          {model.activeTab === 'timeline' && <StepTimeline steps={model.steps} />}
-          {model.activeTab === 'report' && <ReportTab report={model.report} />}
+          {model.activeTab === 'timeline' && (
+            <StepTimeline
+              steps={model.steps}
+              onInspectStep={(stepId) => {
+                props.onSelectStep(stepId);
+                props.onSelectTab('server');
+              }}
+            />
+          )}
+          {model.activeTab === 'report' && <ReportTab report={model.report} onExportLedger={model.steps.length > 0 ? props.onExportLedger : undefined} />}
         </div>
       </div>
 

@@ -3,15 +3,14 @@
 // which sits in the sticky block under the task bar; everything else renders in the `flow` slot
 // with the page. Both slots compute the same selection, so there is a single source of truth and
 // a card can never appear in both places.
-//
-// The loading card is still plain; it becomes U8's LoadingCard. The running card is U4's StepCard.
-// Permission, error, done, guard and idle are U6.
 
+import { AskUserCard } from './AskUserCard';
 import { ConfirmAction } from './ConfirmAction';
 import { DoneCard } from './DoneCard';
 import { ErrorCard, type ErrorActionKind } from './ErrorCard';
 import { formatDuration } from './format';
 import { GuardBlockCard } from './GuardBlockCard';
+import { LoadingCard } from './LoadingCard';
 import { panelStateLabel } from './PanelStates';
 import { PermissionCard } from './PermissionCard';
 import { Card } from './primitives/Card';
@@ -32,6 +31,8 @@ export interface StatusActions {
   onReloadPanel: () => void;
   onExportLedger: () => void;
   onNewTask: () => void;
+  onSelectPrompt?: (prompt: string) => void;
+  onReplyWithTask?: (answer: string) => void;
 }
 
 export interface StatusZoneProps {
@@ -40,8 +41,13 @@ export interface StatusZoneProps {
   actions: StatusActions;
 }
 
-/** Plain label card for states whose real card does not exist yet (loading: U8) or has no data yet
- * (running before the first stage event). */
+const EXAMPLE_PROMPTS = [
+  'Log in and submit the form',
+  'Fill my profile details and save',
+  'Summarise the main information on this page',
+] as const;
+
+/** Plain label card for running before the first stage event, or loading when no manifest list was seeded. */
 function PlainStateCard({ state }: { state: 'loading' | 'running' }) {
   return (
     <Card role="status">
@@ -59,8 +65,6 @@ export function lastTaskLine(last: LastTask): string {
 }
 
 export function StatusZone({ model, slot, actions }: StatusZoneProps) {
-  // Pinned slot: the decision card itself. Flow slot: everything else, plus the step card kept
-  // underneath a decision card that is pausing it (see `selectFlowCard`).
   const kind = slot === 'pinned' ? selectStatusCard(model) : selectFlowCard(model);
   if (kind === null || PINNED_CARDS.has(kind) !== (slot === 'pinned')) return null;
 
@@ -81,14 +85,7 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
       return <ConfirmAction risk={model.confirm!.risk} request={model.confirm!.request} onDecide={actions.onConfirmDecision} />;
 
     case 'ask-user':
-      // Read-only until U10's AskUserCard adds a reply field. Model text is data: rendered as a
-      // text node, never as HTML (NFR-12).
-      return (
-        <Card tone="warn" role="alertdialog" aria-label="AEGIS needs an answer">
-          <p class="a-card__title">AEGIS needs an answer</p>
-          <p class="a-card__body">{model.askUser!.question}</p>
-        </Card>
-      );
+      return <AskUserCard question={model.askUser!.question} onReplyWithTask={actions.onReplyWithTask} />;
 
     case 'error': {
       const onAction = (action: ErrorActionKind) => {
@@ -101,8 +98,6 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
     }
 
     case 'permission':
-      // `permission` is always set with the no-permission state; the fallback only keeps a stray
-      // state from rendering nothing.
       return model.permission ? (
         <PermissionCard origin={model.permission.origin} refused={model.permission.refused} onGrant={actions.onGrantAccess} onCancel={actions.onCancelPermission} />
       ) : (
@@ -113,7 +108,7 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
       return model.live ? <StepCard live={model.live} waiting={model.panelState === 'awaiting-confirmation'} /> : <PlainStateCard state="running" />;
 
     case 'loading':
-      return <PlainStateCard state="loading" />;
+      return model.models.length > 0 ? <LoadingCard models={model.models} /> : <PlainStateCard state="loading" />;
 
     case 'done': {
       const kept = keptRefs(model);
@@ -133,6 +128,15 @@ export function StatusZone({ model, slot, actions }: StatusZoneProps) {
       return (
         <div class="a-idle">
           <p class="a-empty">Ready. Open the page you want AEGIS to work on, then describe the task.</p>
+          {actions.onSelectPrompt && (
+            <div class="a-idle__prompts" aria-label="Example tasks">
+              {EXAMPLE_PROMPTS.map((prompt) => (
+                <button key={prompt} type="button" class="a-prompt-chip" onClick={() => actions.onSelectPrompt!(prompt)}>
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          )}
           {model.lastTask && <p class="a-idle__last a-text-sm a-text-muted">{lastTaskLine(model.lastTask)}</p>}
         </div>
       );

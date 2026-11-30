@@ -31,6 +31,8 @@ describe('defaultSettings (T-6.11, design.md §13.5)', () => {
       policyId: 'default',
       debugOverlay: false,
       showRawPayload: true,
+      theme: 'system',
+      projectorMode: false,
       alwaysRedact: {},
     });
   });
@@ -63,6 +65,8 @@ describe('loadSettings', () => {
     expect(loaded.serverUrl).toBe('https://custom');
     expect(loaded.backend).toBe('wasm');
     expect(loaded.nerProfile).toBe('S');
+    expect(loaded.theme).toBe('system');
+    expect(loaded.projectorMode).toBe(false);
     expect(loaded.alwaysRedact).toEqual({});
   });
 });

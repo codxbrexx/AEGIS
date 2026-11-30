@@ -18,6 +18,7 @@ import { NodeResolutionRegistry, passesHitTest, runPreflight } from './execute/p
 import { waitForSettle } from './execute/settle';
 import { extractTextRuns } from './detect/spans';
 import { DeltaTracker } from './observe/delta';
+import { DebugOverlay } from './overlay/debug-overlay';
 import { TargetOutline } from './overlay/target-outline';
 import { EpochTracker } from './observe/epochs';
 import { startObserving, type ScreenGraphObserverHandle } from './observe/observers';
@@ -53,6 +54,7 @@ export class TopFrameSession {
   // U7 (UI_DESIGN §8.1): the confirmation outline. `overlayToken` is bumped by every clear, so an
   // outline whose target was still being resolved when a clear arrived is never shown afterwards.
   private readonly outline = new TargetOutline();
+  private readonly debugOverlay = new DebugOverlay();
   private overlayToken = 0;
   // design.md §5.5: hostile-dynamic mode caps "observation cadence" — without this, a mutation
   // storm would trigger a full `sendGraph` (a real DOM walk) on every qualifying batch, which is
@@ -120,6 +122,10 @@ export class TopFrameSession {
       await this.showOverlay(message);
       return;
     }
+    if (message.type === 'overlay-debug') {
+      this.debugOverlay.show(message.boxes);
+      return;
+    }
     if (message.type === 'overlay-clear') {
       this.clearOverlay();
       return;
@@ -130,6 +136,7 @@ export class TopFrameSession {
   private clearOverlay(): void {
     this.overlayToken += 1;
     this.outline.clear();
+    this.debugOverlay.clear();
   }
 
   private async showOverlay(message: OverlayTargetMessage): Promise<void> {

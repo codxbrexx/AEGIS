@@ -119,7 +119,25 @@ export interface OverlayTargetMessage {
   point?: { x: number; y: number };
 }
 
-export type HostToContentMessage = { type: 'extract' } | DispatchActionMessage | { type: 'ping' } | OverlayTargetMessage | { type: 'overlay-clear' };
+/** UI_DESIGN §8.2 (U10, U.30) — optional debug boxes drawn over redacted and unanalysed regions. */
+export interface DebugOverlayBox {
+  box: [number, number, number, number];
+  label: string;
+  kind: 'redacted' | 'unanalysed';
+}
+
+export interface OverlayDebugMessage {
+  type: 'overlay-debug';
+  boxes: DebugOverlayBox[];
+}
+
+export type HostToContentMessage =
+  | { type: 'extract' }
+  | DispatchActionMessage
+  | { type: 'ping' }
+  | OverlayTargetMessage
+  | OverlayDebugMessage
+  | { type: 'overlay-clear' };
 
 export interface GraphMessage {
   type: 'graph';
@@ -180,8 +198,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping', 'overlay-target', 'overlay-clear']);
+const HOST_TO_CONTENT_TYPES = new Set(['extract', 'dispatch-action', 'ping', 'overlay-target', 'overlay-debug', 'overlay-clear']);
 const OVERLAY_VERBS = new Set<string>(['click', 'type', 'select', 'scroll']);
+
+function isDebugOverlayBox(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.label !== 'string') return false;
+  if (value.kind !== 'redacted' && value.kind !== 'unanalysed') return false;
+  return Array.isArray(value.box) && value.box.length === 4 && value.box.every((n) => typeof n === 'number' && Number.isFinite(n));
+}
 
 /** Exactly one target: a node id, or a finite point. */
 function isOverlayTarget(value: Record<string, unknown>): boolean {
@@ -206,6 +231,7 @@ export function isHostToContentMessage(value: unknown): value is HostToContentMe
     return typeof value.actionId === 'string' && isRecord(value.action) && typeof (value.action as { op?: unknown }).op === 'string';
   }
   if (value.type === 'overlay-target') return isOverlayTarget(value);
+  if (value.type === 'overlay-debug') return Array.isArray(value.boxes) && value.boxes.every(isDebugOverlayBox);
   return true;
 }
 

@@ -20,10 +20,14 @@ def healthz() -> dict:
 
 
 async def _model_reachable(settings: Settings) -> bool:
+    """Reachable AND authenticated: a revoked or missing key (401/403) is not ready."""
+    headers = (
+        {"Authorization": f"Bearer {settings.model_api_key}"} if settings.model_api_key else {}
+    )
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            response = await client.get(f"{settings.model_url}/models")
-            return response.status_code < 500
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(f"{settings.model_url}/models", headers=headers)
+            return response.status_code < 400
     except httpx.HTTPError:
         return False
 
@@ -37,11 +41,6 @@ async def readyz(
         ready = replay_store.is_loaded()
     else:
         ready = await _model_reachable(settings)
-    # `mode` is additive (phase_ui_panel.md §5.5): the status code and `status` field are
-    # unchanged, so existing probes keep working. The panel header uses it to say "Replay mode"
-    # out loud, so a recorded run is never mistaken for a live one (NFR-15). The raw value is
-    # returned (live | record | replay); the client decides how to label `record`.
     return JSONResponse(
-        status_code=200 if ready else 503,
-        content={"status": "ok" if ready else "not ready", "mode": settings.mode},
+        status_code=200 if ready else 503, content={"status": "ok" if ready else "not ready"}
     )

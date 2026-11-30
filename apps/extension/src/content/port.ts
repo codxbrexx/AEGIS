@@ -10,16 +10,16 @@
 // test double does not implement ports at all (verified directly: `runtime.onConnect.addListener`
 // throws "not implemented" there), so depending on it here would make this file untestable.
 
-import type { ContentToHostMessage, HostToContentMessage, OverlayTargetMessage, WireAction, WireScreenNode } from '../shared/messages';
+import type { ContentToHostMessage, HostToContentMessage, WireAction, WireScreenNode } from '../shared/messages';
 import { PORT_NAME, isHostToContentMessage } from '../shared/messages';
 import { log } from '../shared/logger';
-import { dispatchClick, dispatchClickPoint, dispatchScroll, dispatchSelect, dispatchType } from './execute/dispatch';
+import { dispatchClick, dispatchClickPoint, dispatchScroll, dispatchSelect, dispatchType, dispatchFind } from './execute/dispatch';
+import { dispatchDoubleClick, dispatchHover, dispatchPressKey } from './execute/keys';
 import { NodeResolutionRegistry, passesHitTest, runPreflight } from './execute/preflight';
 import { waitForSettle } from './execute/settle';
-import { extractTextRuns } from './detect/spans';
+import { waitForVisualReady } from './observe/ready';
+import { extractTextRuns, measureRunSpan } from './detect/spans';
 import { DeltaTracker } from './observe/delta';
-import { DebugOverlay } from './overlay/debug-overlay';
-import { TargetOutline } from './overlay/target-outline';
 import { EpochTracker } from './observe/epochs';
 import { startObserving, type ScreenGraphObserverHandle } from './observe/observers';
 import { HostileDynamicTracker, VolatilityTracker } from './observe/volatility';
@@ -51,17 +51,17 @@ export class TopFrameSession {
   private readonly volatilityTracker = new VolatilityTracker();
   private readonly hostileDynamicTracker = new HostileDynamicTracker();
   private observerHandle: ScreenGraphObserverHandle | null = null;
-  // U7 (UI_DESIGN §8.1): the confirmation outline. `overlayToken` is bumped by every clear, so an
-  // outline whose target was still being resolved when a clear arrived is never shown afterwards.
-  private readonly outline = new TargetOutline();
-  private readonly debugOverlay = new DebugOverlay();
-  private overlayToken = 0;
   // design.md §5.5: hostile-dynamic mode caps "observation cadence" — without this, a mutation
   // storm would trigger a full `sendGraph` (a real DOM walk) on every qualifying batch, which is
   // itself expensive work a hostile page could use to burn CPU indefinitely. Only applies while
   // hostile-dynamic is active; a normal page's `onChange` still fires uncapped, same as before.
-  private static readonly HOSTILE_CADENCE_CAP_MS = 500;
-  private lastAutoSendAt = 0;
+  private static readonly HOSTILE_CADENCE_CAP_MS = 600;
+  // Every DOM change, resize and focus used to trigger a full extraction (a DOM walk with
+  // accessible names and computed styles) and a port message: a busy page (carousels, ads, live
+  // counters) did that many times a second. Changes are now coalesced into one extraction per
+  // window; the host's own `extract` requests are never delayed.
+  private static readonly AUTO_SEND_DEBOUNCE_MS = 250;
+  private autoSendTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly port: PortLike) {}
 
@@ -75,21 +75,22 @@ export class TopFrameSession {
       this.containerResolver,
       this.epochTracker,
       () => {
-        const now = Date.now();
-        if (this.hostileDynamicTracker.isHostileDynamic(now) && now - this.lastAutoSendAt < TopFrameSession.HOSTILE_CADENCE_CAP_MS) {
-          return;
-        }
-        this.lastAutoSendAt = now;
-        void this.sendGraph('after_action');
+        if (this.autoSendTimer !== null) return;
+        const delay = this.hostileDynamicTracker.isHostileDynamic(Date.now()) ? TopFrameSession.HOSTILE_CADENCE_CAP_MS : TopFrameSession.AUTO_SEND_DEBOUNCE_MS;
+        this.autoSendTimer = setTimeout(() => {
+          this.autoSendTimer = null;
+          this.sendGraph('after_action').catch(() => log({ code: 'port_handler_failed' }));
+        }, delay);
       },
       { volatilityTracker: this.volatilityTracker, hostileDynamicTracker: this.hostileDynamicTracker },
     );
     this.send({ type: 'ready', frame: 'f-0' });
-    void this.sendGraph('initial');
+    this.sendGraph('initial').catch(() => log({ code: 'port_handler_failed' }));
   }
 
   private teardown = (): void => {
-    this.clearOverlay();
+    if (this.autoSendTimer !== null) clearTimeout(this.autoSendTimer);
+    this.autoSendTimer = null;
     this.observerHandle?.disconnect();
     this.observerHandle = null;
     log({ code: 'observers_stopped' });
@@ -106,7 +107,11 @@ export class TopFrameSession {
     }
     // Never let a rejection escape into an unhandled promise rejection observable outside this
     // isolated world (T-2.5's "never thrown into the page").
-    this.handle(raw).catch(() => log({ code: 'port_message_malformed' }));
+    this.handle(raw).catch(() => {
+      log({ code: 'port_handler_failed' });
+      // The host waits for every dispatched action's result: a throw must still answer it.
+      if (raw.type === 'dispatch-action') this.send({ type: 'action-result', actionId: raw.actionId, ok: false, reason: 'INTERNAL_ERROR' });
+    });
   };
 
   private async handle(message: HostToContentMessage): Promise<void> {
@@ -115,46 +120,20 @@ export class TopFrameSession {
       return;
     }
     if (message.type === 'extract') {
-      await this.sendGraph('requested');
+      await this.sendGraph('requested', message.fullText === true);
       return;
     }
-    if (message.type === 'overlay-target') {
-      await this.showOverlay(message);
+    if (message.type === 'measure-spans') {
+      const boxes = message.spans.slice(0, 500).map((sp) => measureRunSpan(sp.runId, sp.start, sp.end));
+      this.send({ type: 'span-boxes', requestId: message.requestId, boxes });
       return;
     }
-    if (message.type === 'overlay-debug') {
-      this.debugOverlay.show(message.boxes);
-      return;
-    }
-    if (message.type === 'overlay-clear') {
-      this.clearOverlay();
+    if (message.type === 'await-ready') {
+      const ready = await waitForVisualReady(Math.min(Math.max(0, message.maxMs), 15_000));
+      this.send({ type: 'page-ready', requestId: message.requestId, ...ready });
       return;
     }
     await this.handleDispatch(message.actionId, message.action);
-  }
-
-  private clearOverlay(): void {
-    this.overlayToken += 1;
-    this.outline.clear();
-    this.debugOverlay.clear();
-  }
-
-  private async showOverlay(message: OverlayTargetMessage): Promise<void> {
-    this.clearOverlay();
-    const token = this.overlayToken;
-    if (message.point) {
-      this.outline.show(message.point, message.verb);
-      return;
-    }
-    const { graph } = await this.extractMerged();
-    const element = this.resolutionRegistry.resolve(message.nodeId!, this.resolutionRegistry.observe(graph, this.containerResolver));
-    // A clear (or a dispatch, or another outline) arrived while resolving: this one is stale.
-    if (token !== this.overlayToken) return;
-    if (!element) {
-      log({ code: 'overlay_target_unresolved' });
-      return;
-    }
-    this.outline.show(element, message.verb);
   }
 
   /** Own frame plus every reachable same-origin child, merged — the shape `NodeResolutionRegistry`
@@ -173,11 +152,9 @@ export class TopFrameSession {
     return { graph: { nodes, elements }, wireNodes: nodes.map(toWireNode) };
   }
 
-  private async sendGraph(reason: 'initial' | 'after_action' | 'requested' | 'reconcile'): Promise<void> {
-    // UI_DESIGN §15 rule 7: no overlay while the host reads the page. Only for the host's own
-    // request: the automatic re-sends on scroll and mutation must not remove the outline the user is
-    // looking at. The outline lives outside <body>, so it is never extracted either way.
-    if (reason === 'requested') this.clearOverlay();
+  /** `fullText`: the text runs of the whole document (the model asked with read_page), not only
+   * the view and one screen around it. The element list keeps its usual range. */
+  private async sendGraph(reason: 'initial' | 'after_action' | 'requested' | 'reconcile', fullText = false): Promise<void> {
     const { graph, wireNodes } = await this.extractMerged();
     this.resolutionRegistry.observe(graph, this.containerResolver);
     const delta = this.deltaTracker.compute(wireNodes, this.epochTracker.privacyEpoch);
@@ -186,7 +163,7 @@ export class TopFrameSession {
       {
         width: window.innerWidth,
         height: window.innerHeight,
-        verticalMarginPx: window.innerHeight,
+        verticalMarginPx: fullText ? Math.max(window.innerHeight, document.documentElement.scrollHeight) : window.innerHeight,
       },
       this.isVolatile,
     );
@@ -199,11 +176,12 @@ export class TopFrameSession {
       privacyEpoch: this.epochTracker.privacyEpoch,
       reason,
       hostileDynamic: this.hostileDynamicTracker.isHostileDynamic(Date.now()),
+      viewport: { w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio, scrollY: window.scrollY, docH: document.documentElement.scrollHeight },
+      ...(fullText ? { textScope: 'page' as const } : {}),
     });
   }
 
   private async handleDispatch(actionId: string, action: WireAction): Promise<void> {
-    this.clearOverlay();
     const { graph } = await this.extractMerged();
     const index = this.resolutionRegistry.observe(graph, this.containerResolver);
 
@@ -214,6 +192,12 @@ export class TopFrameSession {
     if (!preflight.ok) {
       log({ code: 'preflight_failed', detail: preflight.reason });
       this.send({ type: 'action-result', actionId, ok: false, reason: preflight.reason });
+      return;
+    }
+    const newTabUrl = action.op === 'click' ? newTabLinkOf(preflight.element) : null;
+    if (newTabUrl) {
+      this.send({ type: 'action-result', actionId, ok: true, openUrl: newTabUrl });
+      this.send({ type: 'settled', actionId });
       return;
     }
     const dispatched = this.dispatchOne(action, preflight.element);
@@ -227,17 +211,21 @@ export class TopFrameSession {
     const outcome = await waitForSettle(document.body);
     this.send({ type: 'settled', actionId });
     if (outcome === 'navigated') return; // the new document boots its own session
+    if (this.autoSendTimer !== null) {
+      clearTimeout(this.autoSendTimer);
+      this.autoSendTimer = null;
+    }
     await this.sendGraph('after_action');
   }
 
-  private dispatchOne(action: WireAction, element: Element): { ok: true } | { ok: false; reason: 'HIT_TEST_FAILED' | 'DISABLED' | 'NODE_UNRESOLVED' } {
+  private dispatchOne(action: WireAction, element: Element): { ok: true } | { ok: false; reason: 'HIT_TEST_FAILED' | 'DISABLED' | 'NODE_UNRESOLVED' | 'NOT_FOUND' } {
     switch (action.op) {
       case 'click':
         return dispatchClick(element, passesHitTest);
       case 'click_point':
         return dispatchClickPoint(action.x, action.y);
       case 'type':
-        return dispatchType(element, action.text, { clearFirst: action.clearFirst, willMoveFocusNext: false });
+        return dispatchType(element, action.text, { clearFirst: action.clearFirst, willMoveFocusNext: false, commit: true });
       case 'select':
         return dispatchSelect(element, action.option);
       case 'scroll': {
@@ -245,8 +233,26 @@ export class TopFrameSession {
         void dispatchScroll(target, action.direction, action.amount);
         return { ok: true };
       }
+      case 'press_key':
+        return dispatchPressKey(action.key, action.node ? element : null);
+      case 'hover':
+        return dispatchHover(element);
+      case 'double_click':
+        return dispatchDoubleClick(element, (el) => dispatchClick(el, passesHitTest));
+      case 'find':
+        return dispatchFind(action.text);
     }
   }
+}
+
+/** The http(s) URL of a link that opens in a new tab (`target="_blank"` or any named target), when
+ * `el` is or sits inside one; null otherwise. Only the link's own `href` is read. */
+function newTabLinkOf(el: Element): string | null {
+  const anchor = el.closest('a[href]');
+  if (!(anchor instanceof HTMLAnchorElement)) return null;
+  const target = anchor.target.trim().toLowerCase();
+  if (!target || target === '_self' || target === '_top' || target === '_parent') return null;
+  return /^https?:$/.test(anchor.protocol) ? anchor.href : null;
 }
 
 /**
